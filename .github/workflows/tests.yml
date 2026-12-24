@@ -70,10 +70,11 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "uninstall failed" }
           if (Test-Path "$dir\python.exe") { throw "files left behind" }
 
-  # A tag such as v0.1.0 publishes the very installer that was just tested, as a pre-release.
+  # Publishing a pre-release on GitHub creates its tag, and the tag starts this: the very installer that was just tested is
+  # attached, and the notes come from docs/releases. A tag pushed by hand gets a pre-release made for it.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, try-windows-installer]
+    needs: try-windows-installer
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -86,9 +87,15 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
           version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' samemoney/__init__.py)"
-          test "v$version" = "$GITHUB_REF_NAME"
+          test "v$version" = "$TAG"
           test -f "SameMoney-$version.msi"
-          gh release create "$GITHUB_REF_NAME" "SameMoney-$version.msi" --verify-tag --prerelease \
-            --title "SameMoney $version" --notes-file "docs/releases/$version.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "SameMoney-$version.msi" --clobber
+            gh release edit "$TAG" --prerelease --title "SameMoney $version" --notes-file "docs/releases/$version.md"
+          else
+            gh release create "$TAG" "SameMoney-$version.msi" --verify-tag --prerelease \
+              --title "SameMoney $version" --notes-file "docs/releases/$version.md"
+          fi
