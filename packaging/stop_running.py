@@ -38,6 +38,8 @@ if running(False):
         key = json.loads((pathlib.Path.home() / 'samemoney-data' / 'app_settings.json').read_text(encoding='utf-8')).get('key')
         web = u.build_opener(u.ProxyHandler({}))
         for port in range(8770, 8780):
+            if not running(False):
+                break
             try:
                 cookie = 'mfkey=' + key + '; samemoney_' + str(port) + '=' + key
                 web.open(u.Request('http://127.0.0.1:' + str(port) + '/api/quit', data=b'{}', headers={'X-MF': '1', 'Cookie': cookie}), timeout=20).read()

@@ -695,7 +695,12 @@ Trades,Data,Order,Forex,INR,USD.INR,"2024-03-05, 10:00:00",100,83,83,-8300,0,,,0
         class Exclusive(http.server.HTTPServer):
             allow_reuse_address = os.name != "nt"
 
-        old = Exclusive(("127.0.0.1", self.port), Old)
+        for _ in range(120):  # Windows may take a while to give the port back
+            try:
+                old = Exclusive(("127.0.0.1", self.port), Old)
+                break
+            except OSError:
+                time.sleep(0.5)
         threading.Thread(target=old.serve_forever, daemon=True).start()
         Old.hidden = False  # one in a window is not closed behind its owner's back
         r = subprocess.run([PYTHON, "-m", "samemoney", "--data-dir", str(self.dir), "--no-open", "--port", str(self.port)], cwd=ROOT, timeout=60,

@@ -2097,6 +2097,8 @@ def take_over(port: int, key: str, state: dict):
             return Server(("127.0.0.1", port), Handler)
         except OSError:
             time.sleep(0.25)
+    if not ask_running(port, key, "state"):
+        return None  # it has quit, but Windows hasn't given the port back yet: the next one will do
     raise SystemExit(f"SameMoney {state.get('version')} is still running and did not quit. Close its page in the browser, wait a minute, and start again.")
 
 
@@ -2283,8 +2285,9 @@ def run(a):
             if state.get("data_dir") != str(data):
                 continue
             if state.get("version") != __version__:
-                httpd = take_over(port, key, state)
-                break
+                if httpd := take_over(port, key, state):
+                    break
+                continue
             print("SameMoney is already running. Opening its page.")
             if not a.no_open:
                 webbrowser.open(link(port))
