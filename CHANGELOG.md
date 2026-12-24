@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0
+## 0.3.1
 
 - Themes: Light, Paper, Dark, Midnight, or Automatic.
 - What it is made of is now a ring, by asset class, holding, person or basket. Point at a slice or tap it for its share.

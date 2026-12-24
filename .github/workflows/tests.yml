@@ -66,7 +66,14 @@ jobs:
           $dir = "$env:LOCALAPPDATA\Programs\SameMoney"
           $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'install.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 80; exit 1 }
-          if (-not (Test-Path "$dir\python.exe")) { throw "not installed for the current user" }
+          if (-not (Test-Path "$dir\python.exe")) { Select-String install.log -Pattern 'python.exe', 'REINSTALLMODE' | Select-Object -First 20; throw "not installed for the current user" }
+          # nothing may be missing or left over after the upgrade: compare with the package unpacked
+          $p = Start-Process msiexec -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$env:RUNNER_TEMP\unpacked`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "could not unpack" }
+          $want = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter "start with window.cmd" | ForEach-Object DirectoryName
+          $list = { param($d) Get-ChildItem $d -Recurse -File | ForEach-Object { "$($_.FullName.Substring($d.Length)) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object }
+          $diff = Compare-Object (& $list $want) (& $list $dir)
+          if ($diff) { $diff | Select-Object -First 20 | Format-Table -Auto; throw "$(@($diff).Count) files differ after the upgrade" }
           if (-not (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "SameMoney*.lnk")) { throw "no Start menu entry" }
           $entries = @(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'SameMoney')
           if ($entries.Count -ne 1) { throw "expected one SameMoney in Settings, found $($entries.Count)" }

@@ -137,6 +137,9 @@ def wxs(folder, version):
     <Icon Id="app.ico" SourceFile={q(str(folder / "app.ico"))}/>
     <Property Id="ARPPRODUCTICON" Value="app.ico"/>
     <Property Id="ARPNOMODIFY" Value="1"/>
+    <!-- Copy every file, always. Windows otherwise skips files whose version hasn't changed, such as python.exe, just before it
+         removes the older SameMoney together with them. -->
+    <Property Id="REINSTALLMODE" Value="amus"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
         <Directory Id="Programs" Name="Programs">
