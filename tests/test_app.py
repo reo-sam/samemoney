@@ -291,6 +291,54 @@ class App(unittest.TestCase):
         r = self.good("upload", (example.splitlines()[0] + "\n").encode(), "samemoney-trades.csv")
         self.assertEqual((r["ready"], r["count"]), (True, 0))
 
+    # ---- rupees only ----
+    IBKR = """Statement,Header,Field Name,Field Value
+Statement,Data,Title,Activity Statement
+Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code
+{trades}Trades,SubTotal,,Stocks,GBP,VUSA,,10,,,-800,-3,,,,
+Deposits & Withdrawals,Header,Currency,Settle Date,Description,Amount
+{cash}Deposits & Withdrawals,Data,Total in INR,,,99999
+"""
+    POUNDS = """Trades,Data,Order,Stocks,GBP,VUSA,"2024-03-01, 10:00:00",10,80,81,-800,-3,803,0,10,O
+Trades,Data,Order,Stocks,USD,AAPL,"2024-04-01, 10:00:00",5,170,171,-850,-1,851,0,5,O
+"""
+    INR = """Trades,Data,Order,Stocks,INR,RELIANCE,"2024-03-01, 10:00:00",10,2900,2900,-29000,-20,29020,0,0,O
+Trades,Data,Order,Forex,INR,USD.INR,"2024-03-05, 10:00:00",100,83,83,-8300,0,,,0,
+"""
+
+    def statement(self, trades, cash, account="U7654321"):
+        r = self.good("upload", self.IBKR.format(trades=trades, cash=cash).encode(), f"{account}_20240101_20241231.csv")
+        return self.call("import_ibkr", {"tokens": [r["token"]], "portfolio": "IBKR", "person": "Asha Example"})
+
+    def test_ibkr_abroad(self):
+        code, out = self.statement(self.POUNDS, "Deposits & Withdrawals,Data,GBP,2024-02-01,Transfer,2000\n")
+        self.assertEqual(code, 400)
+        self.assertIn("GBP and USD", out["error"])
+        self.assertEqual(self.call("state")[1]["portfolios"], [])
+
+    def test_ibkr_mixed(self):
+        code, out = self.statement(self.INR + self.POUNDS, "Deposits & Withdrawals,Data,INR,2024-02-01,Transfer,40000\n"
+                                                           "Deposits & Withdrawals,Data,GBP,2024-02-01,Transfer,2000\n")
+        self.assertEqual(code, 200, out)
+        self.assertTrue(any("2 trades or transfers in GBP and USD are not counted" in x["text"] for x in out["state"]["checks"]))
+        got = {h["name"]: h["value"] for h in self.view()["holdings"]}
+        self.assertEqual(got, {"RELIANCE": 29000, "Cash at Interactive Brokers": 2680})  # 40,000 less 29,020 and the 8,300 changed into dollars
+        # as an import from before 0.7.2 looks
+        f = self.dir / "IBKR_info.json"
+        info = json.loads(f.read_text(encoding="utf-8"))
+        info.pop("foreign")
+        f.write_text(json.dumps(info), encoding="utf-8")
+        self.good("add_other", {"name": "PPF", "value": "1", "basket": "3", "cls": "Debt", "as_of": "2025-12-01", "person": ""})
+        self.assertTrue(any(x["level"] == "bad" and "read them as rupees" in x["text"] for x in self.call("state")[1]["checks"]))
+
+    def test_other_currencies_in_a_tradebook(self):
+        r = self.good("upload", ("Date,Symbol,ISIN,Side,Quantity,Price,Currency\n2024-03-01,AAPL,,buy,5,170,USD\n2024-03-01,VOD,GB00BH4HKS39,buy,5,70,\n"
+                                 "2024-03-01,MSFT,,buy,5,$400,\n2024-03-01,TCS,INE467B01029,buy,5,3900,INR\n2024-03-04,INFY,,buy,5,₹1600,\n").encode(), "mixed.csv")
+        self.assertEqual((r["count"], r["foreign"], [x["row"] for x in r["skipped"]]), (2, 3, [2, 3, 4]))
+        cols = r["cols"]
+        r = self.good("remap", {"token": r["token"], "header": r["header"], "cols": cols})
+        self.assertEqual(r["foreign"], 3)
+
     def test_excel_tradebook(self):
         wb, f = openpyxl.Workbook(), io.BytesIO()
         wb.active.append(["Trade Date", "Symbol", "Buy/Sell", "Qty", "Rate", "Brokerage"])

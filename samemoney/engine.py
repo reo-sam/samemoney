@@ -421,6 +421,23 @@ def _row(portfolio, folio, key, name, date, typ, desc, amount, units, nav):
             "amount": amount, "units": units, "nav": nav, "balance": None}
 
 
+def rupees_only(sections: dict) -> tuple[dict, dict]:
+    """(sections without the rows in other currencies, {currency: number of trades and transfers left out}).
+    Nothing here converts currencies: a trade in pounds must not be read as one in rupees."""
+    out, foreign = {}, {}
+    for sec, rows in sections.items():
+        keep = []
+        for r in rows:
+            cur = (r.get("Currency") or "INR").strip()
+            if cur.upper() == "INR":
+                keep.append(r)
+            elif not cur.lower().startswith("total") and (
+                    sec == "Trades" and r.get("DataDiscriminator") in ("Order", "Trade") or sec == "Transfers" and r.get("Symbol")):
+                foreign[cur] = foreign.get(cur, 0) + 1
+        out[sec] = keep
+    return out, foreign
+
+
 def ibkr_transactions(sections: dict, portfolio: str, account: str) -> tuple[list[dict], list[str]]:
     """IBKR activity-statement sections -> transaction rows (see EQ_INTERNAL / EQ_EXTERNAL).
 
@@ -435,15 +452,15 @@ def ibkr_transactions(sections: dict, portfolio: str, account: str) -> tuple[lis
         rows.append(_row(portfolio, folio, ck, cn, date, "CASH_IN" if delta > 0 else "CASH_OUT",
                          desc, delta, delta, 1.0))
 
-    def excluded(date, delta, sym):
-        """Derivatives are not part of this book: the cash they used is treated as money moved out
+    def excluded(date, delta, sym, what="Derivatives"):
+        """Derivatives (and rupees changed into another currency) are not part of this book: the cash they used is treated as money moved out
         of the account (and any money they returned as moved in), so cash still reconciles and the
         option's profit or loss stays out of every XIRR here."""
         if delta:
             rows.append(_row(portfolio, folio, ck, cn, date, "CASH_DEPOSIT" if delta > 0 else "CASH_WITHDRAWAL",
-                             f"Derivatives trade {sym} excluded from this book - cash treated as moved out",
+                             f"{what}: {sym} excluded from this book - cash treated as moved out",
                              delta, delta, 1.0))
-        msg = f"Derivatives excluded: {sym}"
+        msg = f"{what} excluded: {sym}"
         if msg not in notes:
             notes.append(msg)
 
@@ -452,6 +469,9 @@ def ibkr_transactions(sections: dict, portfolio: str, account: str) -> tuple[lis
             continue
         sym, d = r["Symbol"], r["Date/Time"].split(",")[0].strip()
         qty, comm = _num(r["Quantity"]), _num(r["Comm/Fee"])
+        if r.get("Asset Category", "").lower().startswith("forex"):
+            excluded(d, _num(r["Proceeds"]), sym, "Currency conversion")
+            continue
         delta = _num(r["Proceeds"]) + comm
         if is_derivative(r.get("Asset Category", "")):
             excluded(d, delta, sym)
@@ -1898,6 +1918,12 @@ def cmd_import_ibkr(args, data_dir: Path):
 def import_ibkr(paths: list, p: str, data_dir: Path, force=False) -> dict:
     """Rebuild broker portfolio `p` from IBKR Activity Statement CSVs (all years). No workbook build."""
     sections, meta = src.read_ibkr_csv(paths)
+    sections, foreign = rupees_only(sections)
+    names = " and ".join(sorted(foreign))
+    if foreign and not any(r.get("Symbol") for r in sections.get("Trades", []) + sections.get("Transfers", [])):
+        raise SystemExit(f"This account trades in {names}. SameMoney works in rupees only, with Indian funds and shares listed at NSE, "
+                         "so nothing was imported. To count it in your total, work out today's value in rupees and add it "
+                         "under 'FD, PPF, gold or anything else'.")
     txs, notes = ibkr_transactions(sections, p, meta["account"])
     if not txs:
         raise SystemExit("No trades, transfers or deposits found - is this an IBKR Activity Statement CSV?")
@@ -1908,6 +1934,8 @@ def import_ibkr(paths: list, p: str, data_dir: Path, force=False) -> dict:
         if before and dt.date.fromisoformat(first) > dt.date.fromisoformat(before) + dt.timedelta(days=31):
             raise SystemExit(f"These IBKR files start {first}, but '{p}' goes back to {before}. Importing them "
                              "would drop the earlier years. Include every year's CSV (or --force).")
+    if foreign:
+        notes.append(f"!! {sum(foreign.values())} trades or transfers in {names} left out: only rupees are read")
     for n in notes:
         print("  ", n)
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -1941,7 +1969,7 @@ def import_ibkr(paths: list, p: str, data_dir: Path, force=False) -> dict:
     info = {"portfolio": p, "investor": f"Interactive Brokers {meta['account']}".strip(),
             "period_from": min(t["date"] for t in txs), "period_to": meta["period_to"] or max(t["date"] for t in txs),
             "cas_type": "IBKR activity statement", "source": "IBKR", "account": meta["account"],
-            "source_file": ", ".join(meta["files"]), "open_positions": reported,
+            "source_file": ", ".join(meta["files"]), "open_positions": reported, "foreign": foreign,
             "imported_at": dt.datetime.now().isoformat(timespec="seconds")}
     (data_dir / f"{p}_info.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     print(f"Imported {len(paths)} IBKR file(s) as '{p}': {len(txs)} rows, {info['period_from']} to {info['period_to']}.")

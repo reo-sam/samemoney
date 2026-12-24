@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- Fixed: trades in pounds, dollars or any other currency were taken for rupees, in Interactive Brokers statements and in other brokers' files. They are now left out, and the app says so. If you imported such a statement before, Checks tells you.
+- The screens say where rupees (₹) are meant, and the manual has a new part, "Questions people ask".
+
 ## 0.7.1
 
 - 17 demergers of well-known companies are offered with one press, such as KWIL for HINDUNILVR. The app knows the ratio, the date and the source.

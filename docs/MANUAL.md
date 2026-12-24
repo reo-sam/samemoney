@@ -6,6 +6,7 @@ SameMoney puts your Indian mutual funds and shares on one page: what they are wo
 
 - **No tax work.** It does not work out capital gains, tax harvesting, set-off, indexation, grandfathering or Schedule 112A, and it does not prepare anything for a tax return. This is deliberate and not on the way. The gains shown here are returns, not taxable gains, so don't use them in a return. For tax, use the capital gains statement from CAMS, KFintech or your broker, or a tool made for it such as [Chavanni](https://github.com/shantanugoel/chavanni).
 - **No advice.** It never tells you what to buy or sell.
+- **Rupees only.** It knows Indian mutual funds and shares listed at NSE. It has no prices from other exchanges and converts no currency.
 - **No NPS, EPF or foreign shares.** You can add their value by hand, under "FD, PPF, gold or anything else".
 - **No futures and options.** They are left out of broker files.
 - **No connection to your accounts.** It never asks for a broker, bank or email login.
@@ -46,7 +47,7 @@ Download the tradebook, order history or trade report from your broker, as CSV o
 - **Zerodha, Groww and Upstox** layouts are recognised.
 - **Any other broker:** choose once which column is the date, the quantity and so on, then press "Read again with these".
 - **A file that still isn't read right:** convert it to the format SameMoney uses. "Shares: a new broker" on Add data shows that format, gives you an empty file to fill in, and has instructions you can copy into an LLM that converts the file for you. See also [CSV_FORMAT.md](https://github.com/reo-sam/samemoney/blob/main/docs/CSV_FORMAT.md).
-- **Interactive Brokers (India):** drop in Activity Statement CSVs for all years together.
+- **Interactive Brokers (India):** drop in Activity Statement CSVs for all years together. Trades in other currencies are left out, and Checks says so.
 
 Before anything is stored you see the number of trades, the totals, and every row left out with the reason. Compare the totals with your broker's own report. Overlapping files are fine: trades already there are skipped.
 
@@ -204,6 +205,23 @@ The page fits a phone, but it runs on a computer. If both are on your own [Tails
 3. Open the "Other device" link from the app's window once on the phone.
 
 Use `tailscale serve`, never `tailscale funnel`, which would put the page on the public internet. The link carries the key to the page: treat it like a password.
+
+## Questions people ask
+
+**Can it fetch my Interactive Brokers holdings from London, New York or anywhere abroad?**
+No. SameMoney never connects to a broker, has prices only from AMFI and NSE, and works in rupees only. From an IBKR statement it reads the trades in rupees and leaves the others out. A statement without any rupee trades is refused.
+
+**How do I count shares abroad in my total?**
+Work out what they are worth today in rupees, and add that under "FD, PPF, gold or anything else" on Add data. Save it again under the same name to update it. It counts in the total, the pictures and your goals, but has no return of its own, because the app doesn't know when you bought.
+
+**Is everything in ₹?**
+Yes: what you put in, what it is worth, and every return. Indian mutual funds that invest abroad are bought in rupees, so they work like any other fund.
+
+**Does it update my holdings by itself?**
+No. **Refresh prices** brings new prices, not new trades. For those, import a newer CAS or tradebook; what is there already is skipped.
+
+**What about shares listed only on BSE?**
+They can be imported, but have no NSE price. Set one by hand under Actions.
 
 ## When something looks wrong
 

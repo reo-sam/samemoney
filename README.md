@@ -26,6 +26,8 @@ This is a pre-release. Compare its figures with your own statements before relyi
 
 **It does no tax work**: no capital gains, no tax harvesting, no Schedule 112A, and none is planned. If you need that, look at [Chavanni](https://github.com/shantanugoel/chavanni).
 
+**It works in rupees only**, with Indian mutual funds and shares listed at NSE. Shares abroad, such as an Interactive Brokers account in London, can be added only as a value typed in by hand.
+
 ## Start
 
 **Windows:** download the `.msi` from [Releases](https://github.com/reo-sam/samemoney/releases) and double-click it. It needs no administrator and nothing else installed. It is not signed, so Windows may warn about an unknown publisher.

@@ -16,13 +16,14 @@ date,symbol,isin,name,side,quantity,price,charges,trade_id
 | `name` | no | name of the company or fund |
 | `side` | yes | `buy` or `sell` |
 | `quantity` | yes | a plain number, no commas |
-| `price` | yes | for one share, before charges |
+| `price` | yes | in rupees, for one share, before charges |
 | `charges` | no | brokerage and all taxes on this trade, added up |
 | `trade_id` | no | the broker's trade number; it keeps two equal trades on one day apart |
 
-- One row for each executed trade. No totals, cancelled orders, futures or options.
+- One row for each executed trade. No totals, cancelled orders, futures or options, and no trades in other currencies.
 - Shares from an IPO, a gift or a transfer from another broker are in no tradebook. Add a buy for each, at the price you paid.
 - Shares and mutual funds go into separate files.
+- A broker's file that has a `currency` column may keep it: rows that aren't in INR are left out.
 
 ## With an LLM
 

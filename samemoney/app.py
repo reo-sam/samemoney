@@ -130,11 +130,13 @@ SYN = {
     "trade_id": "tradeid tradenum tradeno exchangeorderid transactionid tradenumber orderid",
     "status": "orderstatus status",
     "segment": "segment product instrumenttype assetclass",
+    "currency": "currency ccy currencycode tradecurrency",
 }
 SYN = {k: v.split() for k, v in SYN.items()}
 BUY = {"buy", "b", "bought", "purchase", "p", "sip", "additionalpurchase", "purchasesip", "buyback0"}
 SELL = {"sell", "s", "sold", "sale", "redemption", "redeem", "r"}
 BAD_STATUS = {"cancelled", "canceled", "rejected", "failed", "pending", "open", "expired"}
+RUPEE = {"", "inr", "rs", "re", "rupee", "rupees", "indianrupee", "indianrupees"}
 KEY = lambda s: re.sub(r"[^a-z0-9]", "", str(s or "").lower())  # noqa: E731
 
 
@@ -241,6 +243,9 @@ def clean_symbol(s: str) -> str:
     return re.sub(r"-(EQ|BE|BZ|SM|ST)$", "", s)
 
 
+FOREIGN = "not in rupees, or not an Indian share"
+
+
 def parse_trades(rows, header: int, cols: dict, order: str, kind: str, eq_map: dict) -> dict:
     """Normalise a tradebook. Nothing is guessed: a row that can't be read is listed with the reason."""
     out, skipped = [], []
@@ -268,6 +273,10 @@ def parse_trades(rows, header: int, cols: dict, order: str, kind: str, eq_map: d
             why = f"date '{get(r, 'date')}' not understood"
         elif d > dt.date.today():
             why = f"date {d} is in the future"
+        elif KEY(get(r, "currency")) not in RUPEE or re.search(r"[$£€¥]|\b(USD|GBP|EUR)\b", get(r, "price") + get(r, "amount")):
+            why = f"{FOREIGN} ({get(r, 'currency') or get(r, 'price') or get(r, 'amount')})"
+        elif kind == "shares" and re.fullmatch(r"(?!IN)[A-Z]{2}[A-Z0-9]{9}[0-9]", isin):
+            why = f"{FOREIGN} (ISIN {isin})"
         elif not q:
             why = "no quantity"
         elif "side" in cols and side not in BUY | SELL:
@@ -763,6 +772,7 @@ class Book:
     def __init__(self, data_dir: Path):
         self.D, self.r, self.log, self.error = data_dir, None, "", ""
         self.pending: dict = {}
+        self.fx: dict = {}
         self.sets, self.set_id = None, ""
 
     def run(self, offline=True):
@@ -1037,6 +1047,14 @@ class Book:
             return out
         today = dt.date.today()
         for p, i in self.r["infos"].items():
+            if i.get("source") == "IBKR" and not i.get("app_book"):
+                if "foreign" not in i:  # imported before 0.7.2, when pounds and dollars were taken for rupees
+                    if self.foreign_before(p, i):
+                        out.append({"level": "bad", "text": f"{p}: this statement holds trades in {' and '.join(sorted(self.fx[p]))}, and an older version "
+                                                           "read them as rupees, so its figures are wrong. Remove the portfolio, or import the statement again."})
+                elif i["foreign"]:
+                    out.append({"level": "warn", "text": f"{p}: {sum(i['foreign'].values())} trades or transfers in {' and '.join(sorted(i['foreign']))} are not counted. "
+                                                         "SameMoney works in rupees only. You can add today's value of those holdings in rupees under Add data."})
             to = mp.statement_date(i.get("period_to", ""))
             if i.get("app_book"):
                 for k, d, u in short_positions(self.r["txs"][p]):
@@ -1069,6 +1087,16 @@ class Book:
                 seen.add(c["text"])
                 uniq.append(c)
         return uniq
+
+    def foreign_before(self, p, info) -> dict:
+        """Other currencies in the statements kept from an earlier import; looked up once."""
+        if p not in self.fx:
+            files = sorted((self.D / "ibkr" / (info.get("account") or p)).glob("*.csv"))
+            try:
+                self.fx[p] = mp.rupees_only(src.read_ibkr_csv(files)[0])[1] if files else {}
+            except Exception:
+                self.fx[p] = {}
+        return self.fx[p]
 
     def actions(self) -> dict:
         """What the corporate-actions screen shows: gaps per stock, and splits/bonuses to record."""
@@ -1276,7 +1304,8 @@ class Api:
                 "count": len(t), "sells": sum(x["side"] == "sell" for x in t), "from": min((x["date"] for x in t), default=""),
                 "to": max((x["date"] for x in t), default=""), "bought": round(sum(x["amount"] for x in t if x["side"] == "buy"), 2),
                 "sold": round(sum(x["amount"] for x in t if x["side"] == "sell"), 2), "has_fees": "fees" in cols,
-                "skipped": got["skipped"][:200], "skipped_count": len(got["skipped"]), "first": t[:5], "broker": guess}
+                "skipped": got["skipped"][:200], "skipped_count": len(got["skipped"]),
+                "foreign": sum(x["why"].startswith(FOREIGN) for x in got["skipped"]), "first": t[:5], "broker": guess}
 
     def remap(self, q):
         w = self.held(q["token"], "trades")
