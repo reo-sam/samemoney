@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- You are compared with a real index fund, UTI Nifty 50 Index Fund, without downloading anything. The page says why, and how to compare with the Nifty 50 or 500 itself, with a list of the yearly files that are still missing.
+
 ## 0.6.1
 
 - A sixth theme, Lotus: lavender and lotus red on midnight navy.

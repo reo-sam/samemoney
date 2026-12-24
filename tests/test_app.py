@@ -3,6 +3,7 @@
 """Starts the real program on an empty folder and uses it over HTTP, as the page does. Invented data only, no network."""
 import csv
 import datetime as dt
+import http.server
 import io
 import json
 import os
@@ -12,6 +13,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -19,6 +21,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 import openpyxl
 
@@ -50,6 +53,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class App(unittest.TestCase):
+    mfapi = "http://127.0.0.1:9"  # nothing answers there: no test may go online
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
@@ -65,7 +70,7 @@ class App(unittest.TestCase):
         self.proc = subprocess.Popen(
             [PYTHON, "-u", "-m", "samemoney", "--data-dir", str(self.dir), "--no-open", "--port", str(self.port),
              "--allow-host", "laptop.example.ts.net"], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-            encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8", "SAMEMONEY_MFAPI": self.mfapi})
         for line in self.proc.stdout:
             m = re.search(r"(http://127\S+)/\?key=(\S+)", line)
             if m:
@@ -163,6 +168,84 @@ class App(unittest.TestCase):
         code, e = self.call("upload", b'"Index Name","Date","Open","Close"\n"NIFTY 50","01 Jan 2020","1","2"\n', "p.csv")
         self.assertEqual(code, 400)
         self.assertIn("Total Returns Index", e["error"])
+
+    def fund_site(self, answer):
+        """A stand-in for mfapi.in; `answer` is a dict that the test can change."""
+        class Site(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                answer["asked"] = self.path
+                body = json.dumps(answer["json"]).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        site = http.server.HTTPServer(("127.0.0.1", 0), Site)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        self.stop()
+        self.mfapi = f"http://127.0.0.1:{site.server_port}/mf"
+        self.start()
+
+    def test_index_fund(self):
+        self.add_cas()
+        code, e = self.call("index_fund", {"use": True})  # nothing answers
+        self.assertEqual(code, 400)
+        self.assertIn("did not answer", e["error"])
+        levels = invented.walk(7, 50, 0.12, 0.01)
+        rows = [{"date": f"{d:%d-%m-%Y}", "nav": f"{x:.4f}"} for d, x in sorted(levels.items(), reverse=True)]
+        typo = [dict(r) for r in rows]
+        typo[500]["nav"] = str(float(typo[500]["nav"]) * 10)
+        typo.append({"date": "31-12-2018", "nav": "0.0000"})
+        answer = {"json": {"meta": {"scheme_name": "UTI Nifty 50 Index Fund - Direct Plan - Growth"}, "data": typo}}
+        self.fund_site(answer)
+        self.good("index_fund", {"use": True})
+        self.assertEqual(answer["asked"], "/mf/120716")
+        b = self.view()["bench"]
+        self.assertEqual([(x["name"], x["fund"]) for x in b], [("UTI Nifty 50 Index Fund", True)])
+        # the same money at the same prices, worked out here from scratch; the wrong NAV must not matter
+        flows, value, days = invented.cas()[1:3] + (sorted(levels),)
+        units = sum(-a / float(f"{levels[max(x for x in days if x <= d)]:.4f}") for f in flows.values() for d, a in f)
+        self.assertAlmostEqual(b[0]["all"]["value"], units * levels[invented.END], delta=5)
+        text = "\n".join(str(c) for ws in openpyxl.load_workbook(io.BytesIO(self.good("workbook", raw=True))) for row in ws.iter_rows(values_only=True)
+                         for c in row if c is not None)
+        self.assertIn("stands in for the Nifty 50", text)
+        # a broken answer keeps what was there; the index itself comes first and is never mixed with the fund
+        for bad in ({"meta": {"scheme_name": "Some Other Fund"}, "data": rows}, {"meta": answer["json"]["meta"], "data": rows[:50]},
+                    {"meta": answer["json"]["meta"], "data": []}, []):
+            answer["json"] = bad
+            self.assertEqual(self.call("index_fund", {"use": True})[0], 400)
+        self.assertEqual(self.view()["bench"], b)
+        self.good("upload", invented.tri_csv("NIFTY 50", 1), "a.csv")
+        both = self.view()["bench"]
+        self.assertEqual([x["name"] for x in both], ["NIFTY 50", "UTI Nifty 50 Index Fund"])
+        self.assertEqual(both[1], b[0])
+        self.good("index_fund", {"use": False})
+        self.assertEqual([x["name"] for x in self.view()["bench"]], ["NIFTY 50"])
+
+    def test_index_fund_comes_with_refresh(self):
+        """Refresh fetches it unasked only for those without an index, and never again after "Stop using this fund"."""
+        from samemoney import app
+        with tempfile.TemporaryDirectory() as t:
+            book = app.Book(Path(t))
+            api, asked = app.Api(book), []
+            with mock.patch.object(app, "fetch_index_fund", asked.append), mock.patch.object(book, "run"):
+                api.refresh({})
+                self.assertEqual(len(asked), 0)  # nothing imported yet
+                with mock.patch.object(app.mp, "portfolios_in", return_value=["ME"]), mock.patch.object(book, "state", return_value={}):
+                    api.refresh({})
+                    self.assertEqual(len(asked), 1)
+                    with mock.patch.object(app, "bench_folders", return_value={"NIFTY 50": Path(t)}):
+                        api.refresh({})
+                        self.assertEqual(len(asked), 1)
+                        app.save_settings(Path(t), index_fund=True)
+                        api.refresh({})
+                        self.assertEqual(len(asked), 2)
+                    app.save_settings(Path(t), index_fund=False)
+                    api.refresh({})
+                    self.assertEqual(len(asked), 2)
 
     # ---- brokers ----
     def test_zerodha_and_overlap(self):

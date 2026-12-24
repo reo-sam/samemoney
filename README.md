@@ -18,7 +18,7 @@ This is a pre-release. Compare its figures with your own statements before relyi
 - **CAS import:** the password-protected detailed PDF from CAMS/KFintech, checked against the statement's own closing units.
 - **Any broker:** tradebooks as CSV or Excel. Zerodha, Groww, Upstox and Interactive Brokers (India) are recognised; for the rest you say once which column is which.
 - **Splits, bonuses and dividends:** it lists which NSE files are missing and where to get them, then works out the rest for you to confirm.
-- **Nifty 50, Nifty 500 or any other NSE index:** your real cash flows, put into the Total Returns Index on the same days.
+- **Against the index:** your real cash flows, put on the same days into a Nifty 50 index fund, with nothing to download. If you add the files, also into the Nifty 50, the Nifty 500 or any other NSE index itself.
 - **Several PANs:** a view for each person and a total.
 - **Goals:** say what your holdings are for, such as retirement or a house, and see how far along each goal is.
 - **By hand:** trades, FDs, PPF, gold, prices.
@@ -40,7 +40,7 @@ Add `--demo` to look around with invented data. The [manual](docs/MANUAL.md) exp
 
 ## Your data
 
-It stays on your computer, in `samemoney-data` in your home folder, as plain CSV and JSON files that are **not encrypted**. Prices come from AMFI and NSE, and past NAVs, if you ask for them, from mfapi.in. The manual lists what each site learns.
+It stays on your computer, in `samemoney-data` in your home folder, as plain CSV and JSON files that are **not encrypted**. Prices come from AMFI and NSE, and the index fund's NAVs, and past NAVs of your own funds if you ask for them, from mfapi.in. The manual lists what each site learns.
 
 ## For developers
 

@@ -59,12 +59,26 @@ Broker files don't contain these. Open **Actions**: it lists each share and the 
 - **Splits and bonuses** are shown for you to confirm. Check the number against your demat statement, then press "Record it".
 - **Demergers, mergers and rights** can't be worked out from NSE's text. Enter them by hand on the same screen.
 
-### Nifty 50 and Nifty 500
+### The comparison: an index fund, or the Nifty itself
+
+SameMoney compares you with a real index fund first, because that takes no work: UTI Nifty 50 Index Fund, direct plan. Its past prices come along the first time you press **Refresh prices**, or when you press the button on the Overview.
+
+**Why a fund, and why this one?**
+
+- You could really have bought it. The Nifty 50 is only a number; the fund holds its 50 shares, and what it earned is after its costs.
+- Its direct plan started on 1 January 2013, which covers most people's investments.
+- NSE does not let others pass on its index data, so the app can't come with the Nifty itself. The daily price of a fund is public.
+
+Its costs, roughly a quarter of a percent a year, leave it slightly behind the Nifty 50, so beating the fund is a little easier than beating the Nifty 50. It is a yardstick, not advice to buy it, and SameMoney has nothing to do with UTI. To do without it, open "Why this fund?" on the Overview and press **Stop using this fund**.
+
+**To compare with the Nifty 50 or 500 itself** you need NSE's own files, for instance because you invested before 2013, or hold mid and small companies, for which the Nifty 500 is the fairer yardstick.
 
 1. Open [niftyindices.com, Historical Data](https://niftyindices.com/reports/historical-data).
 2. Choose the **Total Returns Index** report. The plain index leaves out dividends, which would flatter you, so it is refused.
-3. Pick the index, from before your first investment to today, and download the CSV. Download it in pieces if the site limits the dates.
-4. Drop the files in. Any index on that site works, and each is kept apart.
+3. Pick the index and download one CSV for each year since your first investment. The site gives about a year at a time.
+4. Drop all the files in together, in any order. Any index on that site works, and each is kept apart.
+
+On the Overview, "Compare with the Nifty 50 or 500 itself" lists the years you need and ticks the ones already in. Once an index is complete, the page opens with it. After that, add the latest piece now and then.
 
 ### By hand
 
@@ -151,6 +165,7 @@ What goes online, and when:
 | When | Where | What that site learns |
 |---|---|---|
 | Refresh prices | AMFI and NSE | Nothing about your funds, whose prices come as one file. NSE is also asked about corporate actions for each share you hold, by symbol |
+| Refresh prices, while you compare with the index fund | mfapi.in | Nothing about your money: everyone asks for the same fund |
 | Fetch past NAVs | mfapi.in | The codes of your funds, never amounts |
 
 Nothing else goes online, and there is no tracking.

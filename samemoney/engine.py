@@ -775,11 +775,26 @@ def compute_sleeves(sleeves: list[dict], txs_by_p: dict, navs: dict, end_default
 
 
 # -------------------------------------------------------------------- benchmark ----
+# A real index fund as the yardstick, for everyone who hasn't downloaded the index itself (NSE doesn't allow its index data to be
+# passed on, so it can't come with the app). AMFI code 120716: UTI Nifty 50 Index Fund, Direct Plan, Growth.
+INDEX_FUND, INDEX_FUND_CODE = "UTI Nifty 50 Index Fund", "120716"
+
+
+def load_index_fund(data_dir: Path) -> list:
+    """Its NAVs, if they were fetched: [(date, nav)]."""
+    path = data_dir / "benchmark_fund" / f"{INDEX_FUND_CODE}.csv"
+    if not path.exists():
+        return []
+    with open(path, newline="", encoding="utf-8") as fh:
+        return [(dt.date.fromisoformat(d), float(v)) for d, v in csv.reader(fh)]
+
+
 def load_benchmark(data_dir: Path) -> tuple[str, list]:
-    """Every CSV in the data folder's 'benchmark' sub-folder, merged into one daily series."""
+    """Every CSV in the data folder's 'benchmark' sub-folder, merged into one daily series; without any, the index fund."""
     folder = data_dir / "benchmark"
-    if not folder.is_dir():
-        return "", []
+    if not any(folder.glob("*.csv")):
+        fund = load_index_fund(data_dir)
+        return (INDEX_FUND, fund) if fund else ("", [])
     levels, name = {}, ""
     for f in sorted(folder.glob("*.csv")):
         try:
@@ -1589,9 +1604,10 @@ def build_workbook(path: Path, results: list[dict], infos: dict, txs_by_p: dict,
         notes = [
             "Like for like only where the holding is equity: a whole MF portfolio with arbitrage and debt funds "
             "will trail an equity index in a bull market by design, and beat it in a crash. The rows marked "
-            "'Equity held today' and the single funds/stocks are the fair comparisons (Book C: active core).",
+            "'Equity held today' and the single funds/stocks are the fair comparisons.",
+            *([f"{INDEX_FUND} (Direct, Growth) stands in for the Nifty 50 here. Its costs are already taken off."] if bname == INDEX_FUND else []),
             "Total Returns Index = price index with dividends reinvested, before tax. Stock dividends here are "
-            "gross of TDS too, so both sides are on the same footing. Index funds' costs are not deducted.",
+            "gross of TDS too, so both sides are on the same footing." + ("" if bname == INDEX_FUND else " Index funds' costs are not deducted."),
             "XIRR needs at least a year of cash flows; below that compare the rupee columns.",
             "Index-adjusted multiple (Kaplan-Schoar PME): what you took out plus what you hold now, divided by "
             "what you put in, with every amount grown at the index to today. Above 1.00x you beat the index; "

@@ -17,6 +17,7 @@ page and the workbook cannot disagree. What this file adds to the data folder:
     app_art.json              the picture of each person and of everyone together
     app_settings.json         this page's key, actions you said don't apply, and the list of separate sets
     benchmark/<INDEX>/*.csv   a second index (the workbook uses the files directly in benchmark/)
+    benchmark_fund/*.csv      NAVs of the index fund used when there is no index
     nav_history/<code>.csv    past NAVs, only after "Fetch past NAVs"
     app_backups/              daily copies of your CSV and JSON files, and portfolios you removed
 """
@@ -54,6 +55,7 @@ from . import engine as mp  # noqa: E402
 from . import sources as src  # noqa: E402
 
 MAX_UPLOAD = 60 * 1024 * 1024
+MFAPI = os.environ.get("SAMEMONEY_MFAPI", "https://api.mfapi.in/mf")  # the tests use a stand-in
 TRADE_FIELDS = ["date", "symbol", "name", "isin", "side", "qty", "price", "amount", "fees", "trade_id", "note"]
 LOCK = threading.RLock()
 
@@ -510,6 +512,37 @@ def load_series(folder: Path) -> list:
     return sorted(levels.items())
 
 
+def all_series(D: Path) -> dict:
+    """{name: [(date, level)]}: the indices the user downloaded, then the index fund."""
+    out = {n: s for n, f in bench_folders(D).items() if (s := load_series(f))}
+    if fund := mp.load_index_fund(D):
+        out[mp.INDEX_FUND] = fund
+    return out
+
+
+def fetch_index_fund(D: Path):
+    """Every NAV of the index fund, from mfapi.in. Everyone asks for the same fund, so this says nothing about what the user owns."""
+    req = urllib.request.Request(f"{MFAPI}/{mp.INDEX_FUND_CODE}", headers={"User-Agent": "Mozilla/5.0 samemoney"})
+    with urllib.request.urlopen(req, timeout=40) as f:
+        data = json.load(f)
+    if "NIFTY" not in str((data.get("meta") or {}).get("scheme_name", "")).upper():
+        raise ValueError("the site sent another fund")
+    folder = D / "benchmark_fund"
+    folder.mkdir(exist_ok=True)
+    new = folder / "new.csv"
+    write_nav_history(new, data)
+    with open(new, newline="", encoding="utf-8") as fh:
+        rows = [(d, float(v)) for d, v in csv.reader(fh)]
+    # one wrong NAV would bend every comparison: a value a fifth away from both neighbours is a typing error, not the market
+    far = [i for i in range(1, len(rows) - 1) if all(abs(rows[i][1] / rows[j][1] - 1) > 0.2 for j in (i - 1, i + 1))]
+    with open(new, "w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerows(r for i, r in enumerate(rows) if i not in far)
+    if len(rows) < len(mp.load_index_fund(D)) * 0.9:
+        new.unlink()
+        raise ValueError("the site sent only a part of its record")
+    os.replace(new, folder / f"{mp.INDEX_FUND_CODE}.csv")
+
+
 def file_index(D: Path, name: str, blob: bytes, chosen: str = "") -> dict:
     tmp = D / f"tmp_{secrets.token_hex(4)}.csv"
     tmp.write_bytes(blob)
@@ -583,7 +616,7 @@ class Sets:
 
     def market(self) -> list[Path]:
         """Files that are the same for everyone: index levels, NSE corporate actions, past NAVs."""
-        return [f for pat in ("benchmark/**/*.csv", "corporate_actions/*.csv", "nav_history/*.csv") for f in self.home.glob(pat)]
+        return [f for pat in ("benchmark/**/*.csv", "benchmark_fund/*.csv", "corporate_actions/*.csv", "nav_history/*.csv") for f in self.home.glob(pat)]
 
     def new(self, name: str, copy: bool) -> str:
         name = re.sub(r"\s+", " ", name or "").strip()[:30]
@@ -776,7 +809,7 @@ class Book:
         end, value = max(r["end"] for r in res), sum(r["value"] for r in res)
         flows = sorted(f for r in res for f in r["flows"])
         others = [o for o in self.r["others"] if everyone or o["portfolio"] in sc["ports"] or o["portfolio"] == sc["label"]]
-        series = {n: load_series(f) for n, f in bench_folders(self.D).items()}
+        series = all_series(self.D)
 
         merged = {}
         for r in res:
@@ -821,7 +854,7 @@ class Book:
         eq_value = sum(r["value_equity"] for r in res)
         benches = []
         for n, s in series.items():
-            row = {"name": n, "from": s[0][0].isoformat(), "to": s[-1][0].isoformat(),
+            row = {"name": n, "fund": n == mp.INDEX_FUND, "from": s[0][0].isoformat(), "to": s[-1][0].isoformat(),
                    "gaps": [[a.isoformat(), b.isoformat()] for (a, _), (b, _) in zip(s, s[1:]) if (b - a).days > 10]}
             for tag, fl, v in (("all", flows, value), ("equity", eq_flows, eq_value)):
                 b = mp.pme(fl, end, s) if fl else None
@@ -1536,10 +1569,31 @@ class Api:
     def refresh(self, q):
         if DEMO:
             raise UserError("The demo uses fixed prices and never goes online.")
+        notes, use = [], settings(self.D).get("index_fund")
+        # the index fund comes along by itself for those who have no index of their own, until they say no
+        if mp.portfolios_in(self.D) and (use or use is None and not bench_folders(self.D)):
+            try:
+                fetch_index_fund(self.D)
+            except Exception as e:
+                notes.append(f"{mp.INDEX_FUND}, used for the comparison: FAILED ({e}). The last known prices stay.")
         self.b.run(offline=False)
         if self.b.r:
             save_settings(self.D, prices_at=dt.datetime.now().isoformat(timespec="minutes"))
-        return {"ok": True, "state": self.b.state(), "notes": self.b.r["status"]["notes"] if self.b.r else []}
+        return {"ok": True, "state": self.b.state(), "notes": notes + (self.b.r["status"]["notes"] if self.b.r else [])}
+
+    def index_fund(self, q):
+        """Compare with the index fund from now on, or stop."""
+        if DEMO:
+            raise UserError("The demo compares with invented index levels and never goes online.")
+        if q.get("use"):
+            try:
+                fetch_index_fund(self.D)
+            except Exception as e:
+                raise UserError(f"mfapi.in did not answer, so the prices of {mp.INDEX_FUND} could not be fetched ({e}). Try again later.")
+        else:
+            (self.D / "benchmark_fund" / f"{mp.INDEX_FUND_CODE}.csv").unlink(missing_ok=True)
+        save_settings(self.D, index_fund=bool(q.get("use")))
+        return self.changed()
 
     def past_navs(self, q):
         """Daily NAV history per fund from mfapi.in. This tells that site which funds you ask about."""
@@ -1559,7 +1613,7 @@ class Api:
             try:
                 if not code.isdigit():
                     raise ValueError("no AMFI code")
-                req = urllib.request.Request(f"https://api.mfapi.in/mf/{code}", headers={"User-Agent": "Mozilla/5.0 samemoney"})
+                req = urllib.request.Request(f"{MFAPI}/{code}", headers={"User-Agent": "Mozilla/5.0 samemoney"})
                 with urllib.request.urlopen(req, timeout=40) as f:
                     write_nav_history(folder / f"{code}.csv", json.load(f))
             except Exception as e:
@@ -1579,7 +1633,7 @@ def write_nav_history(path: Path, data: dict):
         csv.writer(fh).writerows(sorted(rows.items()))
 
 
-ACTIONS = {"set_art", "new_set", "forget_set", "set_goal", "drop_goal", "remove_portfolio", "set_fund", "remap", "import_trades", "drop_file", "open_cas", "import_cas", "import_ibkr", "name_index", "add_manual",
+ACTIONS = {"index_fund", "set_art", "new_set", "forget_set", "set_goal", "drop_goal", "remove_portfolio", "set_fund", "remap", "import_trades", "drop_file", "open_cas", "import_cas", "import_ibkr", "name_index", "add_manual",
            "drop_manual", "add_other", "drop_other", "set_price", "move_person", "accept_action", "ignore_action",
            "add_adjustment", "refresh", "past_navs"}
 
