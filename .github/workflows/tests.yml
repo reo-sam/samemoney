@@ -13,7 +13,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install uv
         run: python -m pip install uv
       - name: Tests
@@ -25,11 +25,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - uses: mamba-org/setup-micromamba@v2
+      - uses: mamba-org/setup-micromamba@v3
         with:
           init-shell: none
       - name: Build
@@ -38,7 +38,7 @@ jobs:
           python -m pip install uv
           micromamba create -y -p "$RUNNER_TEMP/winpy" --platform win-64 -c conda-forge --override-channels python=3.13
           uv run --no-project --python 3.13 --with pillow packaging/build_msi.py "$RUNNER_TEMP/winpy" dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: dist/*.msi
@@ -49,8 +49,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: windows-installer
       - name: Install, test, remove
@@ -69,3 +69,26 @@ jobs:
           $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall failed" }
           if (Test-Path "$dir\python.exe") { throw "files left behind" }
+
+  # A tag such as v0.1.0 publishes the very installer that was just tested, as a pre-release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, try-windows-installer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' samemoney/__init__.py)"
+          test "v$version" = "$GITHUB_REF_NAME"
+          test -f "SameMoney-$version.msi"
+          gh release create "$GITHUB_REF_NAME" "SameMoney-$version.msi" --verify-tag --prerelease \
+            --title "SameMoney $version" --notes-file "docs/releases/$version.md"

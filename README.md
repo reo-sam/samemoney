@@ -4,6 +4,8 @@
 
 SameMoney puts your Indian mutual funds and shares on one page, from the statements you already get. It shows what they are worth, your XIRR, and what the same money would have made in the Nifty 50 or Nifty 500, for one person or a whole family. It runs on your own computer: no account, no login to your broker, no tracking.
 
+This is a pre-release. Compare its figures with your own statements before relying on them.
+
 <p>
   <img src="docs/screenshots/overview.png" width="560" alt="Overview: total, comparison with the index, and value over time">
   <img src="docs/screenshots/phone.png" width="200" alt="The same page on a phone">
@@ -25,7 +27,7 @@ SameMoney puts your Indian mutual funds and shares on one page, from the stateme
 
 ## Start
 
-**Windows:** download the `.msi` from Releases and double-click it. It needs no administrator and nothing else installed. It is not signed, so Windows may warn about an unknown publisher.
+**Windows:** download the `.msi` from [Releases](https://github.com/reo-sam/samemoney/releases) and double-click it. It needs no administrator and nothing else installed. It is not signed, so Windows may warn about an unknown publisher.
 
 **From the source, on any system:**
 

@@ -12,12 +12,12 @@ SameMoney puts your Indian mutual funds and shares on one page: what they are wo
 
 ## Start
 
-**Windows, the easy way:** download the `.msi` file from the project's Releases page and double-click it. It needs nothing else and no administrator, and installs for you alone. Windows may warn that the publisher is unknown, because the file is not signed: choose More info, then Run anyway. Then open SameMoney from the Start menu. A work computer may still forbid installers.
+**Windows, the easy way:** download the `.msi` file from the project's [Releases page](https://github.com/reo-sam/samemoney/releases) and double-click it. It needs nothing else and no administrator, and installs for you alone. Windows may warn that the publisher is unknown, because the file is not signed: choose More info, then Run anyway. Then open SameMoney from the Start menu. A work computer may still forbid installers.
 
 **Any system, from the source:** you need [uv](https://docs.astral.sh/uv/getting-started/installation/), a free tool that fetches Python and the two libraries used here.
 
 - **Windows:** double-click `start-windows.bat`.
-- **Mac:** double-click `start-mac.command`. If macOS refuses, right-click it and choose Open.
+- **Mac:** double-click `start-mac.command`. If macOS refuses, open System Settings, Privacy & Security, scroll down and choose Open Anyway.
 - **Linux:** run `./start-linux.sh`.
 
 Your browser opens. Keep the small window open while you use the page; closing it stops the app. To look around with invented data first, add `--demo`, for example `start-windows.bat --demo`.
