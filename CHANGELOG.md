@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3
+
+- Help shows your version at the top, with links to newer versions, the project page and the place to report problems. The app itself still doesn't look for updates.
+
 ## 0.7.2
 
 - Fixed: trades in pounds, dollars or any other currency were taken for rupees, in Interactive Brokers statements and in other brokers' files. They are now left out, and the app says so. If you imported such a statement before, Checks tells you.

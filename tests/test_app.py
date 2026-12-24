@@ -693,6 +693,15 @@ Trades,Data,Order,Forex,INR,USD.INR,"2024-03-05, 10:00:00",100,83,83,-8300,0,,,0
         self.assertEqual(self.call("state", headers={"Cookie": f"samemoney_1={self.key}"})[0], 401)
         self.assertEqual(self.call("state", headers={"Cookie": f"mfkey={self.key}"})[0], 200)  # a page opened with 0.4.0 or older
 
+    def test_about(self):
+        """Help names the version in use and links to the releases; nothing looks for updates."""
+        version = self.call("state")[1]["version"]
+        self.assertIn(f"## {version}\n", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        self.assertTrue((ROOT / "docs" / "releases" / f"{version}.md").exists())
+        page = (ROOT / "samemoney" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("REPO+'/releases'", page)
+        self.assertNotIn("api.github.com", page + (ROOT / "samemoney" / "app.py").read_text(encoding="utf-8"))
+
     def test_manual(self):
         page = self.good("manual")["html"]
         self.assertIn("No tax work", page)

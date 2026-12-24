@@ -253,6 +253,7 @@ function wireHold(){wireScope();wireGo();$$('[data-e]').forEach(b=>b.onclick=()=
  if($('#es'))$('#es').onclick=()=>{const d={id:$('#es').dataset.k,name:$('#en').value,cls:$('#ec').value,basket:$('#eb').value};flash=[];act(async()=>{await post('set_fund',d);edit=''})}}
 
 /* ------------------------------------------------ add data */
+const REPO='https://github.com/reo-sam/samemoney';
 const ext=(u,t)=>`<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`;
 const FN={date:'Date',symbol:'NSE symbol',name:'Name',isin:'ISIN',side:'Buy or sell',qty:'Quantity',price:'Price (₹)',amount:'Amount (₹)',fees:'Charges (₹)',currency:'Currency',trade_id:'Trade number',status:'Order status',segment:'Segment'};
 const plist=()=>`<datalist id="pl">${S.people.map(p=>`<option value="${esc(p)}">`).join('')}</datalist>`;
@@ -401,7 +402,7 @@ function wireActs(){wireGo();const v=id=>$('#'+id).value;if(!$('#aadd'))return;w
 
 /* ------------------------------------------------ checks */
 function check(){return `<div class="card"><h2>Checks</h2>${S.checks.length?S.checks.map(c=>`<div class="note ${c.level}">${esc(c.text)}</div>`).join(''):'<div class="note good">Nothing needs attention.</div>'}</div><div class="card"><h2>How figures are worked out</h2><ul><li>Every amount is in rupees (₹). No currency is ever converted.</li><li>This page and the Excel workbook come from the same calculation, so they show the same numbers.</li><li>XIRR is shown only after a year. Shorter periods give wild annual rates.</li><li>Stamp duty and broker charges count as money you paid. Income tax is not included.</li><li>The Nifty itself has no costs, so matching it exactly means you beat an index fund by its fee. If you compare with an index fund, its costs are already taken off.</li></ul><button data-go="help">Read the manual</button></div>`}
-function help(){if(!HLP)api('manual').then(r=>{HLP=r.html;if(tab==='help')draw()}).catch(e=>{HLP='<p>The manual could not be read.</p>'});return `<div class="card man">${HLP||'<p>Loading…</p>'}<p class="dim sm">Version ${esc(S.version)}</p></div>`}
+function help(){if(!HLP)api('manual').then(r=>{HLP=r.html;if(tab==='help')draw()}).catch(e=>{HLP='<p>The manual could not be read.</p>'});return `<div class="card" id="about"><h2>SameMoney ${esc(S.version)}</h2><p>This is the version you have. The app doesn't look for newer ones by itself, so check now and then: ${ext(REPO+'/releases','Is there a newer version?')} The highest number is the newest. Your data stays when you install over this one.</p><p class="sm">${ext(REPO,'Project page')} · ${ext(REPO+'/issues','Report a problem')} · ${ext(REPO+'/blob/main/CHANGELOG.md','What changed')}</p></div><div class="card man">${HLP||'<p>Loading…</p>'}</div>`}
 function wireHelp(){$$('.man a[href^="#"]').forEach(a=>a.onclick=e=>{e.preventDefault();const t=document.getElementById(a.getAttribute('href').slice(1));if(t)t.scrollIntoView()})}
 
 const LOOKS={auto:['Automatic','linear-gradient(90deg,#fff 50%,#1b1b1b 50%)'],light:['Light','#fff'],paper:['Paper','#f1e4c8'],dark:['Dark','#1b1b1b'],night:['Midnight','#16264a'],lotus:['Lotus','radial-gradient(circle at 50% 50%,#ee4d6b 34%,#0b0e20 38%)']};

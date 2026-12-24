@@ -223,6 +223,9 @@ No. **Refresh prices** brings new prices, not new trades. For those, import a ne
 **What about shares listed only on BSE?**
 They can be imported, but have no NSE price. Set one by hand under Actions.
 
+**How do I know whether there is a newer version?**
+The app doesn't look by itself, because it goes online only when you ask it to. **Help** shows the version you have, with a link to the [Releases page](https://github.com/reo-sam/samemoney/releases). The highest number there is the newest. On Windows, press **Quit** and install the new `.msi` over the old one. If you started from the source, download it again into a new folder. Your data is kept apart from the program and stays as it is.
+
 ## When something looks wrong
 
 - **A share's value halved or doubled:** a split, bonus or demerger isn't recorded. Look under Actions.
