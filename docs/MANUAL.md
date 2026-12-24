@@ -99,7 +99,7 @@ Every portfolio belongs to a person. Give the same person name to a CAS and a br
 - **Actions:** what to download from NSE, and what to confirm.
 - **Checks:** old statements, missing prices, and shares where more was sold than bought.
 
-**Theme**, at the top, changes the colours: Light, Paper, Dark, Midnight, or Automatic, which follows your computer. Each browser remembers its own choice.
+**Theme**, at the top, changes the colours: Light, Paper, Dark, Midnight, Lotus, or Automatic, which follows your computer. Each browser remembers its own choice.
 
 "Hide amounts" blanks every rupee figure, for when someone is looking over your shoulder.
 

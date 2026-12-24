@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.6.0
+## 0.6.1
 
+- A sixth theme, Lotus: lavender and lotus red on midnight navy.
 - A picture for each person and for everyone together, drawn by the app from the name. Press it for another design, to use a picture of your own, or to remove it.
 
 ## 0.5.0
