@@ -31,6 +31,8 @@ Files in the data folder:
   broker portfolios only:
     equity_map.csv         broker symbol -> NSE symbol (fix a row if a stock gets no price)
     <P>_adjustments.csv    YOURS: splits, bonuses, demergers (date,symbol,units,group_with,note)
+    symbol_changes.csv     YOURS: shares that got a new NSE symbol (old,new,date,note)
+    nse_symbols.csv        symbols and names in the latest NSE price file, to catch misspelt ones
     <P>_history.csv        YOURS, optional: original purchases of shares later transferred in
                            (date,symbol,units,amount,note); used instead of the transfer's market
                            value only if, with earlier adjustments, they add up to the shares moved
@@ -99,6 +101,7 @@ EQ_EXTERNAL = {"EQ_XFER_IN", "EQ_XFER_OUT", "CASH_DEPOSIT", "CASH_WITHDRAWAL", "
 IBKR_NSE_ALIAS = {"BAJAJHOIN": "BAJAJHLDNG", "HUL": "HINDUNILVR"}
 EQ_MAP_FIELDS = ["key", "symbol", "nse_symbol", "isin", "name"]
 ADJ_FIELDS = ["date", "symbol", "units", "group_with", "note"]
+SYMBOL_FIELDS = ["old", "new", "date", "note"]
 DIV_FIELDS = ["date", "symbol", "amount", "note"]
 HIST_FIELDS = ["date", "symbol", "units", "amount", "note"]
 PRICE_FIELDS = ["symbol", "price", "date", "note"]
@@ -364,6 +367,21 @@ def broker_name(info: dict) -> str:
     return info.get("broker") or "Interactive Brokers"
 
 
+def load_symbol_changes(data_dir: Path) -> dict:
+    """symbol_changes.csv: old NSE symbol -> the one in use now, followed through several changes."""
+    path = data_dir / "symbol_changes.csv"
+    step = {r["old"].strip(): r["new"].strip() for r in read_csv(path) if r.get("old") and r.get("new")} if path.exists() else {}
+    out = {}
+    for old in step:
+        new, seen = step[old], {old}
+        while new in step and new not in seen:
+            seen.add(new)
+            new = step[new]
+        if new != old:
+            out[old] = new
+    return out
+
+
 def load_portfolio(data_dir: Path, p: str):
     info = json.loads((data_dir / f"{p}_info.json").read_text(encoding="utf-8"))
     txs = read_csv(data_dir / f"{p}_transactions.csv")
@@ -372,6 +390,13 @@ def load_portfolio(data_dir: Path, p: str):
             t[k] = float(t[k]) if t[k] not in ("", None) else None
     if info.get("source") == "IBKR":
         txs += [{**r, "amc": broker_name(info)} for r in ibkr_extra_rows(data_dir, p, info)]
+        now = load_symbol_changes(data_dir)
+        for t in txs:
+            sym = t["isin"].split(":", 1)[-1]
+            if t["isin"].startswith("IBKR:") and sym in now:
+                t.update(isin=f"IBKR:{now[sym]}", scheme=now[sym] if t["scheme"] == sym else t["scheme"])
+        if info.get("open_positions"):
+            info["open_positions"] = {now.get(k, k): v for k, v in info["open_positions"].items()}
         for msg in apply_history(txs):
             print("  ", msg)
         schemes = ibkr_schemes(txs, info, load_eq_map(data_dir))
@@ -1945,6 +1970,9 @@ def ca_coverage(data_dir: Path, actions: list[dict]) -> dict:
         for r in rows:
             d = dt.date.fromisoformat(r["ex_date"])
             cov[r["symbol"]].append((d, d))
+    for old, new in load_symbol_changes(data_dir).items():
+        if old in cov:
+            cov[new] += cov[old]
     return cov
 
 
@@ -1978,7 +2006,8 @@ def add_dividends(args, data_dir: Path, loaded: dict, broker: list[str]):
                   "!! Using cached / downloaded corporate actions for those.")
         else:
             print(f"   NSE corporate actions fetched for {len(syms)} symbol(s).")
-    actions = load_corporate_actions(data_dir, fetched)
+    now = load_symbol_changes(data_dir)
+    actions = [{**a, "symbol": now.get(a["symbol"], a["symbol"])} for a in load_corporate_actions(data_dir, fetched)]
     any_gap, gap_syms = False, []
     for p in broker:
         txs, schemes, info = loaded[p]
@@ -2027,8 +2056,14 @@ def cmd_update(args, data_dir: Path):
     broker = [p for p in ports if loaded[p][2].get("source") == "IBKR"]
     for p in broker:  # new symbols (e.g. a demerged company added in adjustments.csv) get map rows
         txs, schemes, info = loaded[p]
-        groups = {f"IBKR:{r['symbol'].strip()}": f"IBKR:{r['group_with'].strip()}"
-                  for r in read_csv(data_dir / f"{p}_adjustments.csv") if r.get("group_with")}
+        now, fmap = load_symbol_changes(data_dir), load_fund_map(data_dir)
+        groups = {}
+        for r in read_csv(data_dir / f"{p}_adjustments.csv"):
+            if r.get("group_with"):
+                child, parent = (f"IBKR:{now.get(r[k].strip(), r[k].strip())}" for k in ("symbol", "group_with"))
+                parent = groups.get(parent) or fmap.get(parent, {}).get("xirr_group") or parent
+                if parent != child:
+                    groups[child] = parent
         rows_by = defaultdict(list)
         for t in txs:
             rows_by[t["isin"]].append(t)
@@ -2058,6 +2093,8 @@ def cmd_update(args, data_dir: Path):
             try:
                 nse, nse_day, url = src.fetch_nse_bhavcopy()
                 notes.append(f"Stock prices: NSE bhavcopy for {nse_day:%d-%b-%Y}.")
+                write_csv(data_dir / "nse_symbols.csv", [{"symbol": k, "name": v["name"], "isin": v["isin"]}
+                                                         for k, v in sorted(nse.items())], ["symbol", "name", "isin"])
             except ConnectionError as e:
                 print(f"!! {e}\n!! Falling back to prices.csv / cached / last-trade prices.")
                 notes.append("Stock prices: NSE fetch FAILED - prices.csv, cached, else last-trade prices.")
@@ -2112,7 +2149,8 @@ def cmd_update(args, data_dir: Path):
                 continue
             nm = (r["short_name"] or r["scheme"])[:52]
             print(f"   {r['basket'] or '?':<4}{nm:<52} {fmt_inr(r['value']):>14} {fmt_inr(r['invested']):>14} "
-                  f"{fmt_inr(r['gain']):>14}  {fmt_pct(r['xirr'])}  {r['nav_source']} {r['nav_date']:%d-%b}")
+                  f"{fmt_inr(r['gain']):>14}  {fmt_pct(r['xirr'])}  "
+                  + (f"{r['nav_source']} {r['nav_date']:%d-%b}" if r["nav_date"] else "no price"))
         closed = [r for r in res["rows"] if not r["open"]]
         print(f"   HELD TODAY  value {fmt_inr(res['value'])}  XIRR {fmt_pct(res['xirr_current'])}"
               f"   ({len(res['flows_current'])} cash flows)")

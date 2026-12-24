@@ -276,6 +276,21 @@ class App(unittest.TestCase):
         self.assertEqual((r["count"], r["first"][0]["date"]), (1, "2024-03-25"))
         self.assertIn("Gift", r["skipped"][0]["why"])
 
+    def test_own_format(self):
+        """The example in the manual page is the one on the screen, and it is read without a question."""
+        example = re.search(r"```csv\n(.*?)```", (ROOT / "docs" / "CSV_FORMAT.md").read_text(encoding="utf-8"), re.S)[1]
+        self.assertIn("OWN_CSV=`" + example + "`", (ROOT / "samemoney" / "index.html").read_text(encoding="utf-8"))
+        r = self.good("upload", example.encode(), "samemoney-trades.csv")
+        self.assertEqual((r["ready"], r["order"], r["count"], r["sells"], r["bought"], r["sold"], r["has_fees"], r["skipped_count"]),
+                         (True, "ymd", 2, 1, 11701.5, 4200, True, 0))
+        self.assertEqual(set(r["cols"]), {"date", "symbol", "isin", "name", "side", "qty", "price", "fees", "trade_id"})
+        # a row may have only the ISIN, once the symbol is known; the empty file holds no trades
+        self.add_trades(example)
+        r = self.good("upload", (example.splitlines()[0] + "\n2025-01-10,,INE467B01029,,buy,2,4000,,\n").encode(), "more.csv")
+        self.assertEqual((r["count"], r["skipped"]), (1, []))
+        r = self.good("upload", (example.splitlines()[0] + "\n").encode(), "samemoney-trades.csv")
+        self.assertEqual((r["ready"], r["count"]), (True, 0))
+
     def test_excel_tradebook(self):
         wb, f = openpyxl.Workbook(), io.BytesIO()
         wb.active.append(["Trade Date", "Symbol", "Buy/Sell", "Qty", "Rate", "Brokerage"])
@@ -294,13 +309,141 @@ class App(unittest.TestCase):
                                  '"2","19-Sep-2023"\n"HDFCBANK","H","EQ","Bonus 1:1 And Special Dividend - Rs 5 Per Share","1","26-Aug-2025"\n'
                                  ).encode(), "CF-CA-equities-HDFCBANK-01-03-2021-to-31-12-2025.csv")
         self.assertEqual([(p["symbol"], p["kind"], p["units"]) for p in r["state"]["actions"]["proposals"]],
-                         [("HDFCBANK", "split", 20), ("RELIANCE", "bonus", 20), ("HDFCBANK", "bonus", 15)])
+                         [("RELIANCE", "demerger", None), ("HDFCBANK", "split", 20), ("RELIANCE", "bonus", 20), ("HDFCBANK", "bonus", 15)])
+        r = self.good("ignore_action", r["state"]["actions"]["proposals"][0])
         while todo := r["state"]["actions"]["proposals"]:
             r = self.good("accept_action", todo[0])
         units = {h["id"]: h["units"] for h in self.view()["holdings"]}
         self.assertEqual((units["IBKR:RELIANCE"], units["IBKR:HDFCBANK"]), (40, 70))
         with open(self.dir / "SHARES_dividends_auto.csv", encoding="utf-8-sig", newline="") as f:
             self.assertEqual(sorted(float(x["amount"]) for x in csv.DictReader(f)), [175, 200])
+
+    # ---- demergers, mergers, new symbols ----
+    def shares(self, *rows):
+        """(symbol, date, quantity, price), a sale as a minus quantity"""
+        self.add_trades("symbol,trade_date,trade_type,quantity,price,trade_id\n" + "".join(
+            f"{s},{d},{'buy' if q > 0 else 'sell'},{abs(q)},{p},{n}\n" for n, (s, d, q, p) in enumerate(rows)))
+
+    def nse(self, *symbols):
+        """what the engine keeps of NSE's price file after a refresh"""
+        (self.dir / "nse_symbols.csv").write_text("symbol,name,isin\n" + "".join(f"{s},{s} LIMITED,\n" for s in symbols), encoding="utf-8")
+
+    def todo(self):
+        return self.call("state")[1]["actions"]
+
+    def ca(self, symbol, purpose, day):
+        head = '"SYMBOL","COMPANY NAME","SERIES","PURPOSE","FACE VALUE","EX-DATE"\n'
+        return self.good("upload", (head + f'"{symbol}","X","EQ","{purpose}","10","{day}"\n').encode(),
+                         f"CF-CA-equities-{symbol}-01-01-2015-to-01-12-2026.csv")
+
+    def test_known_demerger(self):
+        self.shares(("HINDUNILVR", "2020-01-10", 100, 2000), ("HINDUNILVR", "2025-12-05", 7, 2300), ("ITC", "2021-01-11", 25, 200))
+        self.ca("HINDUNILVR", "Demerger", "05-Dec-2025")
+        got = [(x["symbol"], x["date"], [(a["symbol"], a["units"], a["cash"]) for a in x["adds"]]) for x in self.todo()["proposals"]]
+        self.assertEqual(got, [("ITC", "2025-01-06", [("ITCHOTELS", 2, True)]), ("HINDUNILVR", "2025-12-05", [("KWIL", 100, False)])])
+        r = self.good("accept_action", self.todo()["proposals"][1])
+        self.assertEqual([x["symbol"] for x in r["state"]["actions"]["proposals"]], ["ITC"])  # and NSE's own line is gone too
+        self.assertTrue(any("KWIL: no price" in x["text"] and "demerger" in x["text"] for x in r["state"]["checks"]))
+        self.good("set_price", {"symbol": "KWIL", "price": "30", "date": "2026-12-01"})
+        self.good("set_price", {"symbol": "HINDUNILVR", "price": "2400", "date": "2026-12-01"})
+        h = next(x for x in self.view()["holdings"] if x["id"] == "IBKR:HINDUNILVR")
+        self.assertEqual([(x["symbol"], x["units"]) for x in h["parts"]], [("HINDUNILVR", 107), ("KWIL", 100)])
+        self.assertEqual((h["value"], h["invested"]), (107 * 2400 + 100 * 30, 216100))
+        # undo brings the offer back
+        row = r["state"]["actions"]["recorded"][0]
+        self.assertEqual(self.call("drop_adjustment", {**row, "date": "2001-01-01"})[0], 400)
+        r = self.good("drop_adjustment", row)
+        self.assertEqual((len(r["state"]["actions"]["proposals"]), r["state"]["actions"]["recorded"]), (2, []))
+
+    def test_demerger_by_hand(self):
+        self.shares(("HINDUNILVR", "2020-01-10", 100, 2000), ("OLDCO", "2020-01-10", 30, 100))
+        self.ca("OLDCO", "Scheme Of Arrangement", "10-Jun-2022")
+        self.nse("HINDUNILVR", "KWIL", "OLDCO")
+        self.assertEqual({x["symbol"] for x in self.todo()["ask"] if x["why"]}, {"OLDCO"})
+        q = {"portfolio": "SHARES", "symbol": "KWLI", "date": "2025-12-29", "units": "100", "group_with": "HINDUNILVR", "note": ""}
+        r = self.good("add_adjustment", q)  # misspelt: asks first
+        self.assertIn("KWLI", r["ask"])
+        self.assertEqual(self.todo()["recorded"], [])
+        self.assertEqual(self.call("add_adjustment", {**q, "symbol": "KWIL", "group_with": "HUL"})[0], 400)
+        r = self.good("add_adjustment", {**q, "symbol": "KWIL"})
+        self.assertEqual([x["symbol"] for x in r["state"]["actions"]["proposals"]], ["OLDCO"])
+        self.good("add_adjustment", {**q, "symbol": "NEWCO", "group_with": "OLDCO", "date": "2022-06-10", "units": "15", "sure": True})
+        self.assertEqual(self.todo()["proposals"], [])
+
+    def test_new_symbol(self):
+        self.shares(("TATAMOTORS", "2021-01-11", 50, 200), ("TMPV", "2025-11-03", -10, 400))
+        self.good("set_price", {"symbol": "TMPV", "price": "350", "date": "2026-12-01"})
+        self.good("set_goal", {"name": "Car", "target": "1000000", "year": "2035", "items": ["SHARES|IBKR:TATAMOTORS"]})
+        self.assertTrue(any("More was sold" in x["text"] for x in self.call("state")[1]["checks"]))
+        a, b = self.todo()["proposals"]
+        self.assertEqual((a["kind"], a["adds"][0]["symbol"], a["adds"][0]["units"], b["kind"]), ("demerger", "TMCV", 50, "renamed"))
+        r = self.good("accept_action", b)
+        self.assertFalse(any("More was sold" in x["text"] for x in r["state"]["checks"]))
+        self.assertEqual([(x["symbol"], x["adds"][0]["symbol"]) for x in r["state"]["actions"]["proposals"]], [("TMPV", "TMCV")])
+        r = self.good("accept_action", r["state"]["actions"]["proposals"][0])
+        v = self.view()
+        self.assertEqual([(h["id"], h["value"], h["invested"], h["withdrawn"]) for h in v["holdings"]], [("IBKR:TMPV", 14000, 10000, 4000)])
+        self.assertEqual(v["goals"]["list"][0]["value"], 14000)
+        name = next(x for x in r["state"]["actions"]["recorded"] if not x["portfolio"])
+        r = self.good("drop_adjustment", name)
+        self.assertTrue(any("More was sold" in x["text"] for x in r["state"]["checks"]))
+        # and the other way round: the demerger is recorded already, the new symbol comes after it
+        self.good("set_price", {"symbol": "TMCV", "price": "400", "date": "2026-12-01"})
+        self.good("accept_action", r["state"]["actions"]["proposals"][0])
+        h, = self.view()["holdings"]
+        self.assertEqual((h["id"], h["value"], [(x["symbol"], x["units"]) for x in h["parts"]]), ("IBKR:TMPV", 34000, [("TMPV", 40), ("TMCV", 50)]))
+
+    def answer(self, *changes, **more):
+        return "Here is what I found.\n```json\n" + json.dumps({"samemoney": 1, "changes": list(changes), **more}, indent=1) + "\n```\nShall I look up more?"
+
+    def test_ask_an_ai(self):
+        self.shares(("OLDCO", "2020-01-10", 25, 1000), ("BIGCO", "2020-01-10", 10, 500), ("BIGCO", "2024-01-10", 5, 700), ("GONECO", "2019-01-10", 40, 50))
+        self.ca("OLDCO", "Demerger", "10-Jun-2022")
+        self.nse("BIGCO", "OLDCO", "NEWCO")
+        ask = {x["symbol"]: x["why"] for x in self.todo()["ask"]}
+        self.assertTrue(ask["OLDCO"] and ask["GONECO"] and not ask["BIGCO"])
+        text = self.good("ai_question", {"symbols": ["OLDCO", "GONECO"]})["text"]
+        self.assertIn('NSE lists "Demerger" with ex-date 10 Jun 2022', text)
+        for private in ("SHARES", "Ravi", "25,", "1000", "2020", "BIGCO"):
+            self.assertNotIn(private, text.split("Answer with one JSON")[0])
+        self.assertIn("That is the question", self.call("ai_check", {"text": text})[1]["error"])
+        self.assertEqual(self.call("ai_check", {"text": "I could not find anything."})[0], 400)
+        dem = {"symbol": "OLDCO", "kind": "demerger", "date": "2022-06-14", "new": 1, "old": 10, "new_symbol": "newco", "source": "https://example.com/a"}
+        mer = {"symbol": "GONECO", "kind": "merger", "date": "2023-07-13", "new": "42", "old": 25, "new_symbol": "BIGCO", "source": "javascript:alert(1)"}
+        a = self.good("ai_check", {"text": self.answer(
+            dem, mer, {**dem, "new_symbol": "NEWCP"}, {"symbol": "BIGCO", "kind": "bonus", "date": "2018-05-05", "new": 1, "old": 1},
+            {"symbol": "NEVERHAD", "kind": "split", "date": "2021-05-05", "new": 5, "old": 1}, {"symbol": "OLDCO", "kind": "demerger", "date": "soon"},
+            unsure=[{"symbol": "BIGCO", "why": "two dates"}]).replace('"samemoney"', "\u201csamemoney\u201d")})
+        self.assertEqual([x["state"] for x in a["results"]], ["ready", "warn", "warn", "none", "none"])
+        self.assertEqual((a["results"][0]["date"], a["results"][1]["change"]["source"], len(a["wrong"]), len(a["unsure"])), ("2022-06-10", "", 1, 1))
+        self.assertIn("25 OLDCO stay, and 2 NEWCO are added", a["results"][0]["text"])
+        self.assertEqual(self.todo()["recorded"], [])  # checking stores nothing
+        self.good("ai_accept", {"change": a["results"][0]["change"], "portfolio": "SHARES"})
+        self.assertEqual(self.call("ai_accept", {"change": a["results"][0]["change"], "portfolio": "SHARES"})[0], 400)  # not twice
+        r = self.good("ai_accept", {"change": a["results"][1]["change"], "portfolio": "SHARES"})
+        self.assertEqual(r["state"]["actions"]["proposals"], [])
+        self.good("set_price", {"symbol": "BIGCO", "price": "100", "date": "2026-12-01"})
+        h = next(x for x in self.view()["holdings"] if "BIGCO" in x["id"])
+        self.assertEqual((h["units"], h["value"], h["invested"]), (82, 8200, 10500))  # 15 + 40 x 42/25 = 82 whole shares; both costs together
+        r = self.good("drop_adjustment", next(x for x in r["state"]["actions"]["recorded"] if x["symbol"] == "GONECO"))
+        self.assertEqual([x["symbol"] for x in r["state"]["actions"]["recorded"]], ["NEWCO"])  # both halves of the merger went
+
+    def test_ai_against_what_is_known(self):
+        self.shares(("HINDUNILVR", "2020-01-10", 100, 2000), ("BONUSCO", "2020-01-10", 10, 100), ("ZEDCO", "2020-01-10", 10, 100))
+        self.ca("BONUSCO", "Bonus 1:1", "10-Jun-2022")
+        self.nse("HINDUNILVR", "KWIL", "BONUSCO", "ETERNALCO")
+        hul = {"symbol": "HINDUNILVR", "kind": "demerger", "date": "2025-12-29", "new": 1, "old": 1, "new_symbol": "KWIL", "source": "https://example.com/a"}
+        bon = {"symbol": "BONUSCO", "kind": "bonus", "date": "2022-06-10", "new": 1, "old": 1, "source": "https://example.com/b"}
+        a = self.good("ai_check", {"text": self.answer(
+            hul, {**hul, "new": 2}, bon, {**bon, "new": 2}, {**bon, "date": "2023-06-10"}, {**bon, "date": "2099-01-01"},
+            {"symbol": "ZEDCO", "kind": "renamed", "date": "2025-04-09", "new_symbol": "ETERNALCO", "source": "https://example.com/c"})})["results"]
+        self.assertEqual([x["state"] for x in a], ["ready", "bad", "ready", "bad", "warn", "ready"])
+        self.assertEqual(a[0]["date"], "2025-12-05")
+        for x in (a[0], a[2], a[5]):
+            r = self.good("ai_accept", {"change": x["change"], "portfolio": "SHARES"})
+        self.assertEqual(r["state"]["actions"]["proposals"], [])
+        self.assertEqual({h["id"]: h["units"] for h in self.view()["holdings"]}, {"IBKR:HINDUNILVR": 200, "IBKR:BONUSCO": 20, "IBKR:ETERNALCO": 10})
+        self.assertEqual(self.call("ai_accept", {"change": {**hul, "new": 2}, "portfolio": "SHARES"})[0], 400)
 
     # ---- by hand ----
     def test_typed_in(self):

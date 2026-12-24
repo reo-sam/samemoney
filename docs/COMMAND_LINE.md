@@ -47,6 +47,8 @@ Two things the export doesn't contain, which you add by hand in the data folder:
 - `<P>_adjustments.csv`: splits, bonuses and demergers, as `date,symbol,units,group_with,note`.
   Example: `2025-10-14,EXAMPLE,900,,1:10 split (100 -> 1,000)`. For a demerged company, set `group_with` to the
   parent's symbol so the two share one XIRR.
+- `symbol_changes.csv`: shares that got a new NSE symbol, as `old,new,date,note`. Everything under the old symbol is read as the new one.
+
 Dividends are added automatically. Indian companies pay them straight to your bank, so the
 broker never sees them. Each `update` fetches NSE's corporate actions for your stocks and works out
 rupees per share × shares held before each ex-date. The result is listed in `<P>_dividends_auto.csv`,

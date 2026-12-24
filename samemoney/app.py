@@ -51,6 +51,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 from . import __version__  # noqa: E402
+from . import changes as ch  # noqa: E402
 from . import engine as mp  # noqa: E402
 from . import sources as src  # noqa: E402
 
@@ -245,8 +246,8 @@ def parse_trades(rows, header: int, cols: dict, order: str, kind: str, eq_map: d
     out, skipped = [], []
     get = lambda r, f: (r[cols[f]].strip() if f in cols and cols[f] < len(r) else "")  # noqa: E731
     by_isin = {m["isin"]: m["symbol"] for m in eq_map.values() if m.get("isin")}
-    need = {get(r, "isin").upper() for r in rows[header + 1:]} - set(by_isin) - {""}
-    if kind == "shares" and "symbol" not in cols:
+    need = {get(r, "isin").upper() for r in rows[header + 1:] if not get(r, "symbol")} - set(by_isin) - {""}
+    if kind == "shares" and need:
         by_isin.update(isin_lookup(need))
     for n, r in enumerate(rows[header + 1:], header + 2):
         if not any(c.strip() for c in r):
@@ -451,33 +452,93 @@ def split_bonus(purpose: str) -> list[tuple[str, float, str]]:
     return out
 
 
+def day(d: str) -> str:
+    """5 Dec 2025"""
+    return f"{iso(d).day} {iso(d):%b %Y}"
+
+
+def up(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
+def near(a: str, b: str, before: int = 10, after: int = 10) -> bool:
+    """Is date a at most `before` days before b, or `after` days after it?"""
+    return -before <= (iso(a) - iso(b)).days <= after
+
+
+def recorded(D: Path, p: str) -> list[dict]:
+    """The rows of <P>_adjustments.csv under today's symbols; "i" is the row's place in the file."""
+    f, now = D / f"{p}_adjustments.csv", mp.load_symbol_changes(D)
+    out = []
+    for i, r in enumerate(mp.read_csv(f) if f.exists() else []):
+        s, g = (r.get("symbol") or "").strip(), (r.get("group_with") or "").strip()
+        if s and r.get("date"):
+            out.append({**r, "i": i, "symbol": now.get(s, s), "group_with": now.get(g, g), "units": num(r.get("units")) or 0.0,
+                        "note": r.get("note") or ""})
+    return out
+
+
+def has_child(child: str, date: str, listed: str, adj: list, txs: list) -> bool:
+    """Are the demerged shares in the books already? People date them on the ex-date, the allotment or the listing."""
+    return any(r["symbol"] == child and r["units"] > 0 and near(r["date"], date, 10, 180) for r in adj) or bool(listed) and any(
+        t["isin"] == f"IBKR:{child}" and (t["units"] or 0) > 0 and near(t["date"], date, 10, 400) and t["date"] < listed for t in txs)
+
+
 def proposals(D: Path, p: str, txs: list, actions: list, eq_map: dict) -> list[dict]:
-    """Splits, bonuses and the like for shares held on the ex-date that aren't recorded yet."""
-    by_nse = {m["nse_symbol"]: k for k, m in eq_map.items()}
-    adj = [r for r in mp.read_csv(D / f"{p}_adjustments.csv")] if (D / f"{p}_adjustments.csv").exists() else []
-    ignored = set(tuple(x) for x in settings(D).get("ignored_actions", []))
-    out, today = [], dt.date.today().isoformat()
+    """Splits, bonuses, demergers and new symbols for shares held on the ex-date that aren't recorded yet."""
+    mine = {t["isin"] for t in txs}
+    by_nse = {m["nse_symbol"]: k for k, m in eq_map.items() if k in mine}
+    adj, ignored = recorded(D, p), set(tuple(x) for x in settings(D).get("ignored_actions", []))
+    out, today, known = [], dt.date.today().isoformat(), []
+    for c in ch.RENAMED:
+        key = f"IBKR:{c['symbol']}"
+        if key in mine and eq_map.get(key, {}).get("nse_symbol") == c["symbol"] and (p, c["symbol"], c["date"], "renamed") not in ignored:
+            out.append({"portfolio": p, "symbol": c["symbol"], "date": c["date"], "kind": "renamed", "words": ch.words(c), "held": 0,
+                        "units": None, "adds": [], "change": c, "source": c["source"]})
+    for c in ch.KNOWN:
+        key = next((by_nse[s] for s in (c["symbol"], *c["also"]) if s in by_nse), None)
+        if not key or c["date"] > today:
+            continue
+        sym = key.split(":", 1)[1]
+        known.append((key, c["date"]))
+        held = sum(t["units"] or 0 for t in txs if t["isin"] == key and t["date"] < c["date"])
+        if held <= 1e-9 or (p, sym, c["date"], "demerger") in ignored or has_child(c["new_symbol"], c["date"], c["listed"], adj, txs):
+            continue
+        n = ch.whole(held * c["new"] / c["old"])
+        if n < 1:
+            continue
+        row = next((x for x in out if (x["symbol"], x["date"], x["kind"]) == (sym, c["date"], "demerger")), None)
+        if not row:
+            row = {"portfolio": p, "symbol": sym, "date": c["date"], "kind": "demerger", "words": "", "held": round(held, 4),
+                   "units": None, "adds": [], "source": c["source"]}
+            out.append(row)
+        row["adds"].append({"symbol": c["new_symbol"], "name": c["new_name"], "units": n, "words": ch.words({**c, "symbol": sym}),
+                            "listed": c["listed"], "cash": abs(held * c["new"] / c["old"] - n) > 1e-6})
     for a in sorted(actions, key=lambda a: a["ex_date"]):
         key = by_nse.get(a["symbol"])
         if not key or a["ex_date"] > today:
             continue
         sym, ex = key.split(":", 1)[1], a["ex_date"]
         for kind, ratio, words in split_bonus(a["purpose"]):
-            near = [r for r in adj if r["symbol"].strip() == sym and r.get("date")
-                    and abs((iso(r["date"]) - iso(ex)).days) <= 10]
+            close = [r for r in adj if r["symbol"] == sym and near(r["date"], ex)]
             held = sum(t["units"] or 0 for t in txs if t["isin"] == key and t["date"] < ex)
-            held += sum(num(r["units"]) or 0 for r in near if r["date"] == ex and kind not in r["note"].lower())
+            held += sum(r["units"] for r in close if r["date"] == ex and kind not in r["note"].lower())
             if held <= 1e-9 or (p, sym, ex, kind) in ignored:
                 continue
             extra = held * (ratio - 1) if ratio else None
             if extra is not None and kind == "bonus":
                 extra = float(int(extra + 1e-9))
-            if any(kind in (r.get("note") or "").lower() for r in near) or (
-                    extra and any(abs((num(r["units"]) or 0) - extra) < 1e-6 for r in near)):
+            if any(kind in r["note"].lower() for r in close) or (
+                    extra and any(abs(r["units"] - extra) < 1e-6 for r in close)):
                 continue
-            out.append({"portfolio": p, "symbol": sym, "date": ex, "kind": kind, "words": words,
+            if extra is None and kind not in ("split", "bonus") and (
+                    any(k == key and near(ex, d) for k, d in known)  # the built-in list knows this one
+                    or any(r["group_with"] == sym and near(r["date"], ex, 10, 180) for r in adj)
+                    or any(r["units"] < 0 for r in close)):
+                continue
+            out.append({"portfolio": p, "symbol": sym, "date": ex, "kind": kind, "words": words, "adds": [], "source": "",
                         "held": round(held, 4), "units": None if extra is None else round(extra, 4)})
-    return out
+    return sorted(out, key=lambda x: x["date"])
 
 
 # ===================================================================== benchmarks ====
@@ -616,7 +677,7 @@ class Sets:
 
     def market(self) -> list[Path]:
         """Files that are the same for everyone: index levels, NSE corporate actions, past NAVs."""
-        return [f for pat in ("benchmark/**/*.csv", "benchmark_fund/*.csv", "corporate_actions/*.csv", "nav_history/*.csv") for f in self.home.glob(pat)]
+        return [f for pat in ("benchmark/**/*.csv", "benchmark_fund/*.csv", "corporate_actions/*.csv", "nav_history/*.csv", "nse_symbols.csv") for f in self.home.glob(pat)]
 
     def new(self, name: str, copy: bool) -> str:
         name = re.sub(r"\s+", " ", name or "").strip()[:30]
@@ -817,7 +878,7 @@ class Book:
                 m = merged.setdefault(h["group"], {"names": [], "ports": [], "value": 0.0, "units": 0.0, "invested": 0.0,
                                                    "withdrawn": 0.0, "gain": 0.0, "open": False, "keys": set(),
                                                    "flows": [], "end": dt.date.min, "price": None, "price_date": None,
-                                                   "source": "", "cls": "", "basket": "", "cash": False, "main": -1.0})
+                                                   "source": "", "cls": "", "basket": "", "cash": False, "main": -1.0, "parts": {}})
                 if r["portfolio"] not in m["ports"]:
                     m["ports"].append(r["portfolio"])
                     m["flows"] += r["flows_by_group"].get(h["group"], [])
@@ -827,6 +888,9 @@ class Book:
                 m["units"] += h["units"] if h["open"] else 0.0
                 m["open"] |= bool(h["open"])
                 m["keys"].add(h["isin"])
+                if h["open"] and h["isin"].startswith("IBKR:"):
+                    x = m["parts"].setdefault(h["isin"], {"symbol": h["isin"].split(":", 1)[1], "units": 0.0, "price": h["nav"]})
+                    x["units"] = round(x["units"] + h["units"], 4)
                 m["cash"] |= mp.is_cash(h["isin"])
                 if h["value"] > m["main"]:
                     m.update(main=h["value"], price=h["nav"], price_date=h["nav_date"], source=h["nav_source"],
@@ -845,7 +909,7 @@ class Book:
                              "withdrawn": round(m["withdrawn"], 2), "gain": round(m["gain"], 2), "cls": m["cls"],
                              "basket": m["basket"], "price": m["price"],
                              "price_date": m["price_date"].isoformat() if m["price_date"] else "", "source": m["source"],
-                             "merged": len(m["keys"]) > 1, "first": first.isoformat() if first else "",
+                             "merged": len(m["keys"]) > 1, "parts": list(m["parts"].values()) if len(m["parts"]) > 1 else [], "first": first.isoformat() if first else "",
                              "xirr": None if m["cash"] else mp.xirr1y(fl + ([(m["end"], m["value"])] if m["value"] else [])),
                              "bench": bench})
         holdings.sort(key=lambda h: (not h["open"], -h["value"], h["name"]))
@@ -984,7 +1048,10 @@ class Book:
         for r in self.r["results"]:
             for h in r["rows"]:
                 if h["open"] and not h["nav"]:
-                    out.append({"level": "bad", "text": f"{h['scheme']}: no price, so it counts as zero."})
+                    new = any(x["symbol"] == h["isin"].split(":", 1)[-1] and x["group_with"] for x in recorded(D, r["portfolio"]))
+                    out.append({"level": "bad", "text": f"{h['scheme']}: no price, so it counts as zero."
+                                + (" Shares from a demerger have none until they are listed, usually one to three months later. "
+                                   "If they are trading already, refresh prices." if new else "")})
                 elif h["open"] and h["nav_source"] == "CAS" and (today - h["nav_date"]).days <= 4:
                     continue
                 elif h["open"] and h["nav_source"] not in ("AMFI", "NSE", "cash", "manual", "AMFI (cached)", "NSE (cached)"):
@@ -1006,18 +1073,31 @@ class Book:
     def actions(self) -> dict:
         """What the corporate-actions screen shows: gaps per stock, and splits/bonuses to record."""
         if not self.r:
-            return {"stocks": [], "proposals": []}
+            return {"stocks": [], "proposals": [], "recorded": [], "ask": []}
         D = self.D
         eq_map = mp.load_eq_map(D)
         with contextlib.redirect_stdout(io.StringIO()):
             acts = mp.load_corporate_actions(D, [])
-        cover, today, stocks, props = mp.ca_coverage(D, acts), dt.date.today(), {}, []
+        now = mp.load_symbol_changes(D)
+        acts = [{**a, "symbol": now.get(a["symbol"], a["symbol"])} for a in acts]
+        cover, today, stocks, props, done, ask, nse = mp.ca_coverage(D, acts), dt.date.today(), {}, [], [], {}, nse_names(D)
         for p, i in self.r["infos"].items():
             if i.get("source") != "IBKR":
                 continue
-            txs = self.r["txs"][p]
-            fmap = mp.load_fund_map(D)
+            txs, fmap = self.r["txs"][p], mp.load_fund_map(D)
             props += proposals(D, p, txs, acts, eq_map)
+            done += [{k: r[k] for k in ("i", "date", "symbol", "units", "group_with", "note")} | {"portfolio": p} for r in recorded(D, p)]
+            short = {k for k, _, _ in short_positions(txs)}
+            res = next((r["rows"] for r in self.r["results"] if r["portfolio"] == p), [])
+            for h in res:
+                m = eq_map.get(h["isin"])
+                if not m or mp.is_cash(h["isin"]) or fmap.get(h["isin"], {}).get("asset_class") not in mp.EQUITY_CLASSES:
+                    continue
+                x = ask.setdefault(m["nse_symbol"], {"symbol": m["nse_symbol"], "name": m["name"] or nse.get(m["nse_symbol"], ""), "why": ""})
+                if h["scheme"] in short or m["symbol"] in short:
+                    x["why"] = "more was sold than bought"
+                elif h["open"] and nse and m["nse_symbol"] not in nse:
+                    x["why"] = "NSE's latest price file doesn't have this symbol"
             for k in {t["isin"] for t in txs}:
                 if mp.is_cash(k) or k not in eq_map or fmap.get(k, {}).get("asset_class") not in mp.EQUITY_CLASSES:
                     continue
@@ -1032,7 +1112,16 @@ class Book:
                 o = stocks.setdefault(s, {"symbol": s, "name": eq_map[k]["name"] or s, "held": False, "gaps": []})
                 o["held"] |= held
                 o["gaps"] += [[x.isoformat(), y.isoformat()] for x, y in gaps if [x.isoformat(), y.isoformat()] not in o["gaps"]]
-        return {"stocks": sorted(stocks.values(), key=lambda s: (not s["gaps"], s["symbol"])), "proposals": props}
+        for x in props:
+            if x["units"] is None and not x["adds"] and x["kind"] != "renamed":
+                m = eq_map.get(f"IBKR:{x['symbol']}", {}).get("nse_symbol", x["symbol"])
+                ask.setdefault(m, {"symbol": m, "name": "", "why": ""})["why"] = f"NSE's text on {day(x['date'])} doesn't say enough"
+        f = D / "symbol_changes.csv"
+        done += [{"i": i, "date": r["date"], "symbol": r["old"], "units": 0, "group_with": "", "note": f"{r['old']} is now {r['new']}", "portfolio": ""}
+                 for i, r in enumerate(mp.read_csv(f) if f.exists() else [])]
+        return {"stocks": sorted(stocks.values(), key=lambda s: (not s["gaps"], s["symbol"])), "proposals": props,
+                "recorded": sorted(done, key=lambda r: r["date"], reverse=True),
+                "ask": sorted(ask.values(), key=lambda x: (not x["why"], x["symbol"]))}
 
     def state(self) -> dict:
         D, ports = self.D, []
@@ -1053,6 +1142,12 @@ class Book:
                 "nav_history": len(list((D / "nav_history").glob("*.csv"))) if (D / "nav_history").is_dir() else 0,
                 "workbook": str(self.r["status"]["workbook"]) if self.r else "", "demo": DEMO,
                 **(self.sets.describe(self.set_id) if self.sets else {})}
+
+
+def nse_names(D: Path) -> dict:
+    """symbol -> name from the latest NSE price file; empty until prices have been refreshed once."""
+    f = D / "nse_symbols.csv"
+    return {r["symbol"]: r["name"] for r in mp.read_csv(f)} if f.exists() else {}
 
 
 def short_positions(txs):
@@ -1452,6 +1547,8 @@ class Api:
             raise UserError("Give the fund's ISIN: 12 characters, starting INF. It is on your statement and on AMFI's site.")
         if kind == "shares" and not re.fullmatch(r"[A-Z0-9&\-]{1,20}", code):
             raise UserError("Give the NSE symbol, for example RELIANCE.")
+        if kind == "shares" and (ask := self.unknown_symbol(code, {x["isin"].split(":", 1)[-1] for x in (self.b.r["txs"].get(p, []) if self.b.r else [])}, q)):
+            return ask
         t = {"date": d.isoformat(), "symbol": code if kind == "shares" else "", "isin": code if kind == "funds" else "",
              "name": (q.get("name") or "").strip()[:80], "side": "sell" if q.get("side") == "sell" else "buy", "qty": qty,
              "price": price, "amount": round(qty * price, 2), "fees": abs(num(q.get("fees")) or 0), "trade_id": "",
@@ -1535,10 +1632,14 @@ class Api:
 
     def accept_action(self, q):
         x = self.find_proposal(q)
+        if x["kind"] == "renamed":
+            return self.rename(x["change"])
+        if x["adds"]:
+            self.write_rows(x["portfolio"], x["date"], [(a["symbol"], a["units"], x["symbol"], f"demerger: {a['words']} ({x['held']:g} held)") for a in x["adds"]])
+            return self.changed()
         if x["units"] is None:
-            raise UserError("The number of shares can't be worked out from NSE's text. Enter it by hand.")
-        self.write_adjustment(x["portfolio"], x["date"], x["symbol"], x["units"], "",
-                              f"{x['kind']}: {x['words']} ({x['held']:g} -> {x['held'] + x['units']:g})")
+            raise UserError("The number of shares can't be worked out from NSE's text. Enter it by hand, or ask your AI.")
+        self.write_rows(x["portfolio"], x["date"], [(x["symbol"], x["units"], "", f"{x['kind']}: {x['words']} ({x['held']:g} -> {x['held'] + x['units']:g})")])
         return self.changed()
 
     def ignore_action(self, q):
@@ -1554,16 +1655,217 @@ class Api:
             raise UserError("Pick a portfolio that holds shares.")
         if not units:
             raise UserError("Give the number of shares added, or a minus number for shares that went away.")
-        self.write_adjustment(p, iso(q["date"]).isoformat(), clean_symbol(q["symbol"]), units,
-                              clean_symbol(q.get("group_with")), (q.get("note") or "typed in").strip()[:120])
+        date, sym, group = iso(q["date"]), clean_symbol(q["symbol"]), clean_symbol(q.get("group_with"))
+        if not ch.SYMBOL.fullmatch(sym):
+            raise UserError("Give the NSE symbol, for example RELIANCE.")
+        if date > dt.date.today():
+            raise UserError("The date is in the future.")
+        if group == sym:
+            raise UserError("The new company and the one it came from can't be the same.")
+        mine = {t["isin"].split(":", 1)[-1] for t in self.b.r["txs"][p]}
+        if group and group not in mine:
+            raise UserError(f"{p} has never held {group}. Check the symbol it was demerged from.")
+        if ask := self.unknown_symbol(sym, mine, q):
+            return ask
+        self.write_rows(p, date.isoformat(), [(sym, units, group, (q.get("note") or "typed in").strip()[:120])])
         return self.changed()
 
-    def write_adjustment(self, p, date, sym, units, group, note):
+    def unknown_symbol(self, sym, mine, q) -> dict | None:
+        """A question for the page if NSE's latest price file doesn't have a symbol that is new to this portfolio."""
+        names = nse_names(self.D)
+        if names and sym not in names and sym not in mine and not q.get("sure"):
+            return {"ok": False, "ask": f"NSE's latest price file has no {sym}. It may be misspelt, or not trading any more. Record it anyway?"}
+
+    def write_rows(self, p, date, rows):
+        """rows: (symbol, units, group_with, note). New shares are shown together with the ones they came from."""
         backup(self.D)
         f = self.D / f"{p}_adjustments.csv"
+        old = mp.read_csv(f) if f.exists() else []
+        old += [{"date": date, "symbol": s, "units": f"{u:g}" if abs(u) < 1e5 else u, "group_with": g, "note": n} for s, u, g, n in rows]
+        mp.write_csv(f, sorted(old, key=lambda r: r["date"]), mp.ADJ_FIELDS)
+        fmap, touched = mp.load_fund_map(self.D), False
+        gone = {s for s, u, g, _ in rows if u < 0 and not g}
+        for s, _, g, _ in rows:
+            child, parent = fmap.get(f"IBKR:{s}"), fmap.get(f"IBKR:{g}")
+            if g and child and parent:  # both were there before; the engine only groups shares that are new to it
+                if g in gone and not parent.get("xirr_group"):
+                    parent["xirr_group"], touched = child.get("xirr_group") or child["isin"], True
+                elif g not in gone and not child.get("xirr_group"):
+                    child["xirr_group"], touched = parent.get("xirr_group") or parent["isin"], True
+        if touched:
+            mp.write_csv(self.D / "fund_map.csv", list(fmap.values()), mp.FUND_MAP_FIELDS)
+
+    def rename(self, c, note=""):
+        """The same share under a new NSE symbol: everything recorded under the old one moves over."""
+        old, new = c["symbol"], c["new_symbol"]
+        if mp.load_symbol_changes(self.D).get(new) == old:
+            raise UserError(f"{new} is already recorded as the old symbol of {old}. Undo that first.")
+        backup(self.D)
+        f = self.D / "symbol_changes.csv"
+        rows = [r for r in (mp.read_csv(f) if f.exists() else []) if r["old"] != old]
+        mp.write_csv(f, rows + [{"old": old, "new": new, "date": c["date"], "note": note or c.get("source", "")}], mp.SYMBOL_FIELDS)
+        fmap, goals = mp.load_fund_map(self.D), load_goals(self.D)
+        a, b = f"IBKR:{old}", f"IBKR:{new}"
+        if a in fmap and b not in fmap:
+            fmap[b] = {**fmap[a], "isin": b, "scheme": new}
+        self.regroup(fmap, a, b)
+        moved = {k.removesuffix(a) + b: g for k, g in goals["of"].items() if k.endswith("|" + a)}
+        if moved:
+            save_goals(self.D, {**goals, "of": {**moved, **goals["of"]}})
+        return self.changed()
+
+    def regroup(self, fmap, a, b):
+        """What was shown together with a is shown together with b from now on."""
+        for m in fmap.values():
+            if m.get("xirr_group") == a and m["isin"] != b:
+                m["xirr_group"] = b
+        mp.write_csv(self.D / "fund_map.csv", list(fmap.values()), mp.FUND_MAP_FIELDS)
+
+    def drop_adjustment(self, q):
+        """Undo a recorded change. Both halves of a merger go together."""
+        p, i = q.get("portfolio") or "", int(q["i"])
+        f = self.D / (f"{clean_name(p)}_adjustments.csv" if p else "symbol_changes.csv")
         rows = mp.read_csv(f) if f.exists() else []
-        rows.append({"date": date, "symbol": sym, "units": f"{units:g}" if abs(units) < 1e5 else units, "group_with": group, "note": note})
-        mp.write_csv(f, sorted(rows, key=lambda r: r["date"]), mp.ADJ_FIELDS)
+        if not 0 <= i < len(rows) or rows[i]["date"] != q.get("date"):
+            raise UserError("That row has changed. Reload the page.")
+        backup(self.D)
+        r = rows[i]
+        pair = lambda a, b: (a["date"], a["note"]) == (b["date"], b["note"]) and a["group_with"] == b["symbol"] and num(b["units"]) < 0  # noqa: E731
+        gone = {i} | ({n for n, x in enumerate(rows) if pair(r, x) or pair(x, r)} if p else set())
+        mp.write_csv(f, [x for n, x in enumerate(rows) if n not in gone], mp.ADJ_FIELDS if p else mp.SYMBOL_FIELDS)
+        if not p:
+            self.regroup(mp.load_fund_map(self.D), f"IBKR:{r['new']}", f"IBKR:{r['old']}")
+        return self.changed()
+
+    # ---- facts from somebody's AI, by copy and paste -------------------------------------
+    def ai_question(self, q):
+        """The text to copy. It names companies and NSE's own dates, never quantities, amounts, portfolios or people."""
+        A = self.b.actions()
+        pick = {str(s) for s in q.get("symbols") or []}
+        eq = mp.load_eq_map(self.D)
+        items = []
+        for x in A["ask"]:
+            if x["symbol"] in pick:
+                seen = {(day(o["date"]), o["words"]) for o in A["proposals"] if o["units"] is None and not o["adds"] and o["kind"] != "renamed"
+                        and eq.get(f"IBKR:{o['symbol']}", {}).get("nse_symbol", o["symbol"]) == x["symbol"]}
+                items.append({**x, "seen": sorted(seen)})
+        if not items:
+            raise UserError("Tick at least one share.")
+        return {"ok": True, "text": ch.question(items)}
+
+    def judge(self, c) -> list[dict]:
+        """Hold one change against the books, NSE's own files and the built-in list. One result for each portfolio."""
+        D, r = self.D, self.b.r
+        now, eq, names = mp.load_symbol_changes(D), mp.load_eq_map(D), nse_names(D)
+        c = {**c, "symbol": now.get(c["symbol"], c["symbol"]), "asked": c["symbol"]}
+        out = []
+        say = lambda state, text, p="", **k: out.append({"portfolio": p, "state": state, "change": c, "text": text, "notes": [], **k})  # noqa: E731
+        if c["kind"] == "renamed" and now.get(c["asked"]) == now.get(c["new_symbol"], c["new_symbol"]):
+            say("done", "Already recorded.")
+            return out
+        with contextlib.redirect_stdout(io.StringIO()):
+            acts = [{**a, "symbol": now.get(a["symbol"], a["symbol"])} for a in mp.load_corporate_actions(D, [])]
+        cover = mp.ca_coverage(D, [])
+        for p in [p for p, i in (r["infos"] if r else {}).items() if i.get("source") == "IBKR"]:
+            txs, adj = r["txs"][p], recorded(D, p)
+            mine = {t["isin"] for t in txs}
+            key = next((k for k in mine if eq.get(k, {}).get("nse_symbol") == c["symbol"]), f"IBKR:{c['symbol']}")
+            if key not in mine:
+                continue
+            sym, d, notes = key.split(":", 1)[1], dict(c), []
+            d["symbol"] = sym
+            good, warn = (lambda x: notes.append(["good", x])), (lambda x: notes.append(["warn", x]))
+            if c["kind"] == "renamed":
+                if c["new_symbol"] in names:
+                    good(f"NSE has {c['new_symbol']}: {names[c['new_symbol']]}.")
+                elif names:
+                    warn(f"NSE's latest price file has no {c['new_symbol']}. It may be misspelt, or not trading any more.")
+                if sym in names:
+                    warn(f"NSE still trades {sym}, so it may not have been renamed.")
+                if not c["source"]:
+                    warn("No source was given.")
+                out.append({"portfolio": p, "state": "warn" if any(x[0] == "warn" for x in notes) else "ready", "change": c, "notes": notes,
+                            "text": f"{up(ch.words(d))}. Everything recorded under {sym} moves to {c['new_symbol']}, in every portfolio."})
+                break  # once is enough: it holds for all portfolios
+            known = [k for k in ch.KNOWN if c["symbol"] in (k["symbol"], *k["also"]) and near(c["date"], k["date"], 45, 200)]
+            if c["kind"] == "demerger" and known:
+                k = next((k for k in known if k["new_symbol"] == c["new_symbol"]), None)
+                if not k or abs(k["new"] / k["old"] - c["new"] / c["old"]) > 1e-9:
+                    say("bad", "The app's own checked list says otherwise: " + "; ".join(ch.words(x) for x in known)
+                        + f", {day(known[0]['date'])}. It is offered under To record.", p)
+                    continue
+                d["date"] = k["date"]
+                good("The app's own list says the same.")
+            listed = [(a, x) for a in acts if a["symbol"] == eq.get(key, {}).get("nse_symbol", sym) and near(a["ex_date"], d["date"])
+                      for x in split_bonus(a["purpose"])]
+            same = [(a, x) for a, x in listed if x[0] == c["kind"] or c["kind"] in ("demerger", "merger") and x[0] not in ("split", "bonus")]
+            ratio = 1 + c["new"] / c["old"] if c["kind"] == "bonus" else c["new"] / c["old"]
+            if same:
+                a, x = same[0]
+                if c["kind"] in ("split", "bonus") and x[1] and abs(x[1] - ratio) > 1e-6:
+                    say("bad", f"NSE's own file says otherwise: {x[2]} on {day(a['ex_date'])}.", p)
+                    continue
+                good(f"NSE's own file lists it: \u201c{a['purpose']}\u201d, ex-date {day(a['ex_date'])}.")
+                if a["ex_date"] != d["date"]:
+                    d["date"] = a["ex_date"]
+                    good("NSE's date is used.")
+            elif any(a <= iso(d["date"]) <= b and (b - a).days > 1 for a, b in cover.get(sym, [])):
+                warn("NSE's file covers this date and lists no such change.")
+            held = sum(t["units"] or 0 for t in txs if t["isin"] == key and t["date"] < d["date"])
+            if held <= 1e-9:
+                say("none", f"You held no {sym} before {day(d['date'])}, so there is nothing to record.", p)
+                continue
+            rows = [x for x in ch.effect(d, held) if abs(x[1]) > 1e-9]
+            if c["kind"] in ("demerger", "merger"):
+                have = has_child(c["new_symbol"], d["date"], known[0]["listed"] if c["kind"] == "demerger" and known else "", adj, txs)
+            else:
+                have = any(x["symbol"] == sym and near(x["date"], d["date"]) and (c["kind"] in x["note"].lower() or rows and abs(x["units"] - rows[0][1]) < 1e-6)
+                           for x in adj)
+            if have:
+                say("done", "Already recorded.", p)
+                continue
+            if not rows or c["kind"] == "demerger" and rows[0][1] < 1:
+                say("none", f"With {held:g} {sym} you got no whole share, only cash.", p)
+                continue
+            if c["new_symbol"] in names:
+                good(f"NSE has {c['new_symbol']}: {names[c['new_symbol']]}.")
+            elif c["new_symbol"] and names:
+                warn(f"NSE's latest price file has no {c['new_symbol']}. It may be misspelt, not listed yet, or not trading any more.")
+            elif c["new_symbol"]:
+                warn("The new symbol could not be checked. Press Refresh prices once, then check the answer again.")
+            if not c["source"]:
+                warn("No source was given.")
+            was = {"demerger": f"{held:g} {sym} stay, and {rows[0][1]:g} {c['new_symbol']} are added", "merger": f"{held:g} {sym} become {rows[-1][1]:g} {c['new_symbol']}",
+                   }.get(c["kind"], f"{held:g} shares become {held + rows[0][1]:g}")
+            out.append({"portfolio": p, "state": "warn" if any(x[0] == "warn" for x in notes) else "ready", "change": c, "date": d["date"], "notes": notes,
+                        "text": f"{up(ch.words(d))}. {was}.", "rows": rows, "note": f"{c['kind']}: {ch.words(d)} ({held:g} held)"})
+        if not out:
+            say("none", f"You have never held {c['asked']}, so there is nothing to record.")
+        return out
+
+    def ai_check(self, q):
+        """Read a pasted answer. Nothing is stored."""
+        try:
+            got = ch.read_answer(q.get("text"))
+        except ValueError as e:
+            raise UserError(str(e)) from None
+        res = [{k: v for k, v in x.items() if k not in ("rows", "note")} for c in got["changes"] for x in self.judge(c)]
+        return {"ok": True, "results": res, "unsure": got["unsure"], "wrong": got["wrong"]}
+
+    def ai_accept(self, q):
+        """Record one checked change. It is worked out afresh here, so the page can't pass on anything unchecked."""
+        try:
+            c = ch.clean(q.get("change"))
+        except ValueError as e:
+            raise UserError(str(e)) from None
+        x = next((x for x in self.judge(c) if x["portfolio"] == q.get("portfolio") and x["state"] in ("ready", "warn")), None)
+        if not x:
+            raise UserError("That change can't be recorded, or is recorded already. Check the answer again.")
+        src = f", from your AI: {c['source'] or 'no source'}"
+        if c["kind"] == "renamed":
+            return self.rename(c, "from your AI: " + (c["source"] or "no source"))
+        self.write_rows(x["portfolio"], x["date"], [(s, u, g, (x["note"] + src)[:300]) for s, u, g in x["rows"]])
+        return self.changed()
 
     # ---- network, only when asked ---------------------------------------------------------
     def refresh(self, q):
@@ -1635,7 +1937,7 @@ def write_nav_history(path: Path, data: dict):
 
 ACTIONS = {"index_fund", "set_art", "new_set", "forget_set", "set_goal", "drop_goal", "remove_portfolio", "set_fund", "remap", "import_trades", "drop_file", "open_cas", "import_cas", "import_ibkr", "name_index", "add_manual",
            "drop_manual", "add_other", "drop_other", "set_price", "move_person", "accept_action", "ignore_action",
-           "add_adjustment", "refresh", "past_navs"}
+           "add_adjustment", "drop_adjustment", "ai_question", "ai_check", "ai_accept", "refresh", "past_navs"}
 
 
 # ======================================================================== web server ====

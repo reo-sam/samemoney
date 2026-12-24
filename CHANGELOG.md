@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.1
+
+- 17 demergers of well-known companies are offered with one press, such as KWIL for HINDUNILVR. The app knows the ratio, the date and the source.
+- Ask your AI: copy a question about a demerger, merger or new symbol into any AI, paste its answer back, and the app checks it before you record it. The form is described in docs/AI_FORMAT.md.
+- For a new broker, Add data shows the CSV format SameMoney uses, with an empty file to fill in and instructions for an LLM that converts the broker's file. See docs/CSV_FORMAT.md.
+- Fixed: a share without any price, such as one from a demerger that isn't listed yet, stopped the whole page from calculating.
+- Fixed: a demerger entered by hand stayed under "To record".
+- Fixed: a misspelt NSE symbol was accepted without a word. The app now asks first.
+- Recorded changes can be undone on the Actions screen.
+- Shares shown together after a demerger are listed one by one, each with its own price. Before, their numbers were added up.
+- A fund's NAV is shown with four decimals, as on the statement.
+
 ## 0.7.0
 
 - You are compared with a real index fund, UTI Nifty 50 Index Fund, without downloading anything. The page says why, and how to compare with the Nifty 50 or 500 itself, with a list of the yearly files that are still missing.

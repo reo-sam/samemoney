@@ -45,9 +45,14 @@ Download the tradebook, order history or trade report from your broker, as CSV o
 
 - **Zerodha, Groww and Upstox** layouts are recognised.
 - **Any other broker:** choose once which column is the date, the quantity and so on, then press "Read again with these".
+- **A file that still isn't read right:** convert it to the format SameMoney uses. "Shares: a new broker" on Add data shows that format, gives you an empty file to fill in, and has instructions you can copy into an LLM that converts the file for you. See also [CSV_FORMAT.md](https://github.com/reo-sam/samemoney/blob/main/docs/CSV_FORMAT.md).
 - **Interactive Brokers (India):** drop in Activity Statement CSVs for all years together.
 
 Before anything is stored you see the number of trades, the totals, and every row left out with the reason. Compare the totals with your broker's own report. Overlapping files are fine: trades already there are skipped.
+
+If an LLM converted the file, that comparison matters most: LLMs lose rows in long files. Delete your name, PAN and client ID before you give a file to one.
+
+Shares from an IPO, a gift or a transfer from another broker are in no tradebook. Type in a buy for each, at the price you paid.
 
 If the file has no charges column, brokerage and taxes on trades are not counted and your return reads slightly high.
 
@@ -57,7 +62,25 @@ Broker files don't contain these. Open **Actions**: it lists each share and the 
 
 - **Dividends** are worked out by themselves: rupees per share times the shares you held before the ex-date, before TDS.
 - **Splits and bonuses** are shown for you to confirm. Check the number against your demat statement, then press "Record it".
-- **Demergers, mergers and rights** can't be worked out from NSE's text. Enter them by hand on the same screen.
+- **Demergers of the best-known companies** are offered in the same way, such as KWIL for HINDUNILVR, JIOFIN for RELIANCE or ITCHOTELS for ITC. The app has a checked list of them with a source for each, and needs no NSE file for it. Fractions of a share are left out, because they are paid in cash.
+- **Anything else**, such as a merger, a smaller demerger or a new symbol: ask your AI, as described below, or enter it by hand.
+
+The new shares are shown together with the ones they came from, so what you paid and what you gained stay in one place. Shares from a demerger have no price until they are listed, usually one to three months later. Until then they count as zero, and Checks says so.
+
+**Recorded changes** at the bottom of Actions lists everything recorded, with an Undo button.
+
+### Ask your AI about a demerger, a merger or a new symbol
+
+Any AI that can search the web will do. SameMoney does not connect to one; you copy and paste.
+
+1. On **Actions**, tick the shares. Those the app can't settle by itself are ticked already.
+2. Press **Copy the question** and paste it into your AI. It holds the company names and NSE's own dates, but no quantities, amounts, portfolios or people.
+3. Copy the AI's whole reply into the box and press **Check the answer**. Nothing is stored yet.
+4. Read each result, open its source, and press **Record it** if it is right.
+
+An AI can be wrong and sound certain. So the app works out the number of shares itself, and compares the answer with your books, NSE's files, NSE's latest price list and its own list. It refuses what contradicts NSE's file or its own list, and warns about what it could not confirm. A ratio that nothing contradicts can still be wrong: your demat statement has the last word.
+
+The form of question and answer is described in [AI_FORMAT.md](https://github.com/reo-sam/samemoney/blob/main/docs/AI_FORMAT.md), for anyone who wants to use it elsewhere.
 
 ### The comparison: an index fund, or the Nifty itself
 
@@ -110,7 +133,7 @@ Every portfolio belongs to a person. Give the same person name to a CAS and a br
   your goals; each holding against the index; where the gain came from; and money in and out by financial year.
 - **Holdings:** units, price, gain and XIRR for each. You can set a short name, asset class and basket, and download everything as an Excel workbook.
 - **Add data:** files, typed-in entries, and what is already in. Any broker file can be removed again.
-- **Actions:** what to download from NSE, and what to confirm.
+- **Actions:** what to download from NSE, what to confirm, and what to ask your AI.
 - **Checks:** old statements, missing prices, and shares where more was sold than bought.
 
 **Theme**, at the top, changes the colours: Light, Paper, Dark, Midnight, Lotus, or Automatic, which follows your computer. Each browser remembers its own choice.
@@ -184,8 +207,8 @@ Use `tailscale serve`, never `tailscale funnel`, which would put the page on the
 
 ## When something looks wrong
 
-- **A share's value halved or doubled:** a split or bonus isn't recorded. Look under Actions.
-- **"Priced from the last trade":** NSE has no closing price under that symbol. Set one under Actions, or correct the symbol in `equity_map.csv` in the data folder.
+- **A share's value halved or doubled:** a split, bonus or demerger isn't recorded. Look under Actions.
+- **"Priced from the last trade":** NSE has no closing price under that symbol. The company may have a new symbol: ask your AI under Actions. Or set a price there by hand.
 - **"More was sold than bought":** an earlier tradebook, a split or a bonus is missing, or the shares came from another broker.
 - **The same fund appears twice in the total:** it is both in your CAS and in a broker's mutual fund file. Remove the broker file.
 - **On Windows, nothing opens from the Start menu:** open `start with window.cmd` in `%LOCALAPPDATA%\Programs\SameMoney` to see the message. Errors are also written to `app_errors.log` in the data folder.
