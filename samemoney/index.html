@@ -2,10 +2,17 @@
 <html lang="en"><head>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later. Copyright (C) 2026 reo-sam --><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SameMoney</title>
+<script nonce="__NONCE__">
+/* before the first paint; "auto" follows the computer */
+const DARK=matchMedia('(prefers-color-scheme:dark)');let theme='auto';try{theme=localStorage.getItem('mftheme')||'auto'}catch(e){}
+const paint=()=>document.documentElement.dataset.theme=theme==='auto'?(DARK.matches?'dark':'light'):theme;paint();DARK.addEventListener('change',paint);
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 12l4-5 3 3 5-7' fill='none' stroke='%23257de0' stroke-width='2'/%3E%3C/svg%3E">
 <style>
-:root{accent-color:var(--a);color-scheme:light dark;--bg:#f6f6f5;--card:#fff;--ink:#191919;--dim:#5f5f5f;--line:#e3e3e1;--axis:#c2c2c2;--a:#257de0;--b:#f47230;--c:#7a7a7a;--link:#1760b3;--bad:#b3261e;--badbg:#fdeceb;--warn:#7a5200;--warnbg:#fdf3dc;--okbg:#e9f4e6;--ok:#2c6a1f;--sel:#191919;--selink:#fff;--s0:#9a9a98;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647;--shade:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.04)}
-@media(prefers-color-scheme:dark){:root{--bg:#121212;--card:#1b1b1b;--ink:#efefef;--dim:#a6a6a6;--line:#303030;--axis:#474747;--a:#338ced;--b:#e76624;--c:#9a9a9a;--link:#7db8f5;--bad:#f2a19b;--badbg:#3a1d1b;--warn:#eec36b;--warnbg:#352a12;--okbg:#1c2f18;--ok:#9fd58f;--sel:#efefef;--selink:#191919;--s0:#7d7d7d;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263;--shade:none}}
+:root{accent-color:var(--a);color-scheme:light;--bg:#f6f6f5;--card:#fff;--ink:#191919;--dim:#5f5f5f;--line:#e3e3e1;--axis:#c2c2c2;--a:#257de0;--b:#f47230;--c:#7a7a7a;--link:#1760b3;--bad:#b3261e;--badbg:#fdeceb;--warn:#7a5200;--warnbg:#fdf3dc;--okbg:#e9f4e6;--ok:#2c6a1f;--sel:#191919;--selink:#fff;--s0:#9a9a98;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647;--shade:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.04)}
+:root[data-theme=paper]{--bg:#f1e9da;--card:#fbf6ec;--ink:#2b2520;--dim:#665b4e;--line:#e6dcca;--axis:#c3b69f;--sel:#2b2520;--selink:#fbf6ec}
+:root[data-theme=dark],:root[data-theme=night]{color-scheme:dark;--bg:#121212;--card:#1b1b1b;--ink:#efefef;--dim:#a6a6a6;--line:#303030;--axis:#474747;--a:#338ced;--b:#e76624;--c:#9a9a9a;--link:#7db8f5;--bad:#f2a19b;--badbg:#3a1d1b;--warn:#eec36b;--warnbg:#352a12;--okbg:#1c2f18;--ok:#9fd58f;--sel:#efefef;--selink:#191919;--s0:#7d7d7d;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263;--shade:none}
+:root[data-theme=night]{--bg:#0b1220;--card:#131c30;--ink:#e8edf6;--dim:#a3b0c7;--line:#25314a;--axis:#40506f;--sel:#e8edf6;--selink:#131c30}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,h3{font-weight:600;line-height:1.3;margin:0}h1{font-size:20px}h2{font-size:18px;margin:0 0 4px}h3{font-size:16px}
 p{margin:0 0 10px}a{color:var(--link)}.dim{color:var(--dim)}.sm{font-size:14px}
@@ -37,9 +44,11 @@ table{width:100%;border-collapse:collapse;font-size:14.5px}th{font-weight:500;co
 .tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--axis);border-radius:10px;padding:8px 12px;font-size:13px;white-space:nowrap;display:none;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:2}
 svg text{fill:var(--dim);font-size:12px}@media(max-width:480px){td,th{padding-left:8px}table{font-size:13.5px}}.man h2{font-size:22px}.man h3{margin:26px 0 6px;font-size:18px}.man h4{margin:18px 0 4px}pre{overflow-x:auto;background:var(--bg);padding:12px;border-radius:8px;font-size:14px}table.text td,table.text th{text-align:left}ul,ol{margin:6px 0;padding-left:22px}li{margin:4px 0}details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--link)}
 #busy{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--sel);color:var(--selink);padding:8px 16px;border-radius:20px;display:none;z-index:9}
+#themes{max-width:1040px;margin:10px auto 0;padding:0 16px;display:flex;flex-wrap:wrap;gap:8px}#themes[hidden]{display:none}#themes button{display:flex;align-items:center;gap:8px;padding:8px 14px 8px 10px}#themes button[aria-pressed=true]{outline:2px solid var(--a);outline-offset:1px;font-weight:600}#themes i{width:26px;height:26px;border-radius:50%;border:1px solid var(--axis);flex:none}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 </style></head><body>
-<header><h1>SameMoney</h1><button id="eye" aria-pressed="false">Hide amounts</button><button id="ref">Refresh prices</button><button id="quit" hidden>Quit</button></header>
+<header><h1>SameMoney</h1><button id="eye" aria-pressed="false">Hide amounts</button><button id="look" aria-expanded="false" aria-controls="themes">Theme</button><button id="ref">Refresh prices</button><button id="quit" hidden>Quit</button></header>
+<div id="themes" role="group" aria-label="Theme" hidden></div>
 <nav id="nav" aria-label="Screens"></nav><main id="app"><p class="dim">Reading your portfolio…</p></main>
 <div id="busy" role="status"></div><div id="say" class="sr" aria-live="polite"></div>
 <script nonce="__NONCE__">
@@ -249,6 +258,9 @@ function check(){return `<div class="card"><h2>Checks</h2>${S.checks.length?S.ch
 function help(){if(!HLP)api('manual').then(r=>{HLP=r.html;if(tab==='help')draw()}).catch(e=>{HLP='<p>The manual could not be read.</p>'});return `<div class="card man">${HLP||'<p>Loading…</p>'}<p class="dim sm">Version ${esc(S.version)}</p></div>`}
 function wireHelp(){$$('.man a[href^="#"]').forEach(a=>a.onclick=e=>{e.preventDefault();const t=document.getElementById(a.getAttribute('href').slice(1));if(t)t.scrollIntoView()})}
 
+const LOOKS={auto:['Automatic','linear-gradient(90deg,#fff 50%,#1b1b1b 50%)'],light:['Light','#fff'],paper:['Paper','#f1e4c8'],dark:['Dark','#1b1b1b'],night:['Midnight','#16264a']};
+function looks(){$('#themes').innerHTML=Object.entries(LOOKS).map(([k,[n,c]])=>`<button data-look="${k}" aria-pressed="${k===theme}"><i style="background:${c}"></i>${n}</button>`).join('');$$('[data-look]').forEach(b=>b.onclick=()=>{theme=b.dataset.look;try{localStorage.setItem('mftheme',theme)}catch(e){}paint();looks();$(`[data-look=${theme}]`).focus()})}
+$('#look').onclick=()=>{const t=$('#themes');t.hidden=!t.hidden;$('#look').setAttribute('aria-expanded',!t.hidden);if(!t.hidden)looks()};
 $('#eye').onclick=()=>{hide=!hide;try{localStorage.setItem('mfhide',hide?'1':'0')}catch(e){}draw()};
 $('#ref').onclick=()=>{flash=[];act(async()=>{const r=await post('refresh',{},'Fetching AMFI and NSE prices…');const bad=r.notes.filter(n=>/FAILED/.test(n));bad.length?bad.forEach(n=>tell('bad',n)):tell('good','Prices updated.')})};
 /* without a window: an open tab keeps the app running, and Quit stops it */
