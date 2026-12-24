@@ -1,0 +1,302 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 reo-sam
+"""Starts the real program on an empty folder and uses it over HTTP, as the page does. Invented data only, no network."""
+import csv
+import datetime as dt
+import io
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from pathlib import Path
+
+import openpyxl
+
+sys.path.insert(0, str(Path(__file__).parent))
+import invented  # noqa: E402
+
+ROOT = Path(__file__).parent.parent
+PYTHON = os.environ.get("SAMEMONEY_PYTHON", sys.executable)  # the installed copy's python.exe, to test the Windows installer
+ZERODHA = """symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id,order_execution_time
+RELIANCE,INE002A01018,2021-03-01,NSE,EQ,EQ,buy,false,10,2100,1,a,2021-03-01T10:00:00
+RELIANCE,INE002A01018,2021-03-01,NSE,EQ,EQ,buy,false,10,2100,2,a,2021-03-01T10:00:00
+HDFCBANK,INE040A01034,2021-04-05,NSE,EQ,EQ,buy,false,20,1450.5,3,b,x
+HDFCBANK,INE040A01034,2024-04-05,NSE,EQ,EQ,sell,false,5,1500,4,b,x
+NIFTY24JANFUT,,2024-01-05,NSE,FO,,buy,false,50,21000,5,b,x
+"""
+
+
+def xirr(flows):
+    lo, hi, t0 = -0.99, 10.0, min(d for d, _ in flows)
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if sum(a / (1 + mid) ** ((d - t0).days / 365) for d, a in flows) > 0 else (lo, mid)
+    return lo
+
+
+class App(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name) / "data folder"
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.proc = None
+        self.addCleanup(self.stop)
+        self.start()
+
+    def start(self):
+        self.proc = subprocess.Popen(
+            [PYTHON, "-u", "-m", "samemoney", "--data-dir", str(self.dir), "--no-open", "--port", str(self.port),
+             "--allow-host", "laptop.example.ts.net"], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        for line in self.proc.stdout:
+            m = re.search(r"(http://127\S+)/\?key=(\S+)", line)
+            if m:
+                self.url, self.key = m[1], m[2]
+                return
+        self.fail("the program did not start")
+
+    def stop(self):
+        if self.proc:
+            self.proc.terminate()
+            self.proc.wait(20)
+            self.proc.stdout.close()
+            self.proc = None
+
+    def call(self, path, data=None, name=None, headers=(), cookie=True, raw=False):
+        h = {"Cookie": "mfkey=" + self.key} if cookie else {}
+        if data is not None:
+            h["X-MF"] = "1"
+        if name:
+            h["X-Name"] = urllib.parse.quote(name)
+        h.update(headers)
+        body = data if isinstance(data, (bytes, type(None))) else json.dumps(data).encode()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"{self.url}/api/{path}", data=body, headers=h), timeout=60) as r:
+                code, out = r.status, r.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                code, out = e.code, e.read()
+        try:
+            return code, out if raw else json.loads(out)
+        except ValueError:
+            return code, out
+
+    def good(self, *a, **k):
+        code, out = self.call(*a, **k)
+        self.assertEqual(code, 200, out)
+        return out
+
+    def view(self, scope="all"):
+        return self.good("view?scope=" + urllib.parse.quote(scope))
+
+    def add_cas(self):
+        pdf, *truth = invented.cas()
+        r = self.good("upload", pdf, "statement.pdf")
+        self.assertTrue(r["locked"])
+        o = self.good("open_cas", {"token": r["token"], "password": invented.PASSWORD})
+        i = self.good("import_cas", {"token": r["token"], "groups": [{"person": "Asha Example", "portfolio": "ASHA"},
+                                                                  {"person": "Ravi Example", "portfolio": "RAVI"}]})
+        return o, i, truth
+
+    def add_trades(self, text, portfolio="SHARES", person="Ravi Example", name="tradebook-AB1234-EQ.csv"):
+        r = self.good("upload", text if isinstance(text, bytes) else text.encode(), name)
+        return r, self.good("import_trades", {k: r[k] for k in ("token", "header", "cols", "order", "holds", "broker")}
+                            | {"portfolio": portfolio, "person": person})
+
+    # ---- the statement ----
+    def test_cas_of_two_people(self):
+        """The invented funds have no ISIN that casparser knows, so this also checks that such funds are kept apart."""
+        opened, done, (flows, value, count) = self.add_cas()
+        self.assertEqual([(g["pan"], g["holder"], g["funds"]) for g in opened["groups"]],
+                         [("••••••111A", "Asha Example", 2), ("••••••222B", "Ravi Example", 2)])
+        self.assertEqual(done["added"], count)
+        for person, pan in (("Asha", "AAAPA1111A"), ("Ravi", "BBBPB2222B")):
+            v = self.view(f"person:{person} Example")
+            self.assertAlmostEqual(v["value"], value[pan], delta=1)
+            self.assertAlmostEqual(v["xirr"], xirr(flows[pan] + [(invented.END, value[pan])]), places=5)
+        v = self.view()
+        self.assertAlmostEqual(v["value"], sum(value.values()), delta=1)
+        self.assertAlmostEqual(sum(v["classes"].values()), v["value"], delta=1)
+        stored = [f.read_bytes() for f in self.dir.rglob("*") if f.is_file()]
+        for secret in (b"AAAPA1111A", b"BBBPB2222B", invented.PASSWORD.encode()):
+            self.assertFalse(any(secret in b for b in stored), "a PAN or the password was stored")
+        self.assertFalse(list(self.dir.glob("tmp*")))
+
+    def test_wrong_password(self):
+        r = self.good("upload", invented.cas()[0], "statement.pdf")
+        code, e = self.call("open_cas", {"token": r["token"], "password": "no"})
+        self.assertEqual(code, 400)
+        self.assertIn("Wrong password", e["error"])
+
+    # ---- index ----
+    def test_two_indices(self):
+        self.add_cas()
+        d = dt.date
+        self.good("upload", invented.tri_csv("NIFTY 50", 1, end=d(2022, 12, 31)), "a.csv")
+        self.assertEqual(self.good("upload", invented.tri_csv("Nifty 50", 1, start=d(2022, 12, 20)), "b (2).csv")["index"], "NIFTY 50")
+        r = self.good("upload", invented.tri_csv("", 2, named=False), "Historical.csv")
+        self.assertEqual(r["kind"], "index")
+        self.assertEqual(self.good("name_index", {"token": r["token"], "index": "nifty500"})["index"], "NIFTY 500")
+        bench = {b["name"]: b["all"]["value"] for b in self.view()["bench"]}
+        self.assertEqual(set(bench), {"NIFTY 50", "NIFTY 500"})
+        self.assertNotAlmostEqual(*bench.values(), delta=1)
+        code, e = self.call("upload", b'"Index Name","Date","Open","Close"\n"NIFTY 50","01 Jan 2020","1","2"\n', "p.csv")
+        self.assertEqual(code, 400)
+        self.assertIn("Total Returns Index", e["error"])
+
+    # ---- brokers ----
+    def test_zerodha_and_overlap(self):
+        r, i = self.add_trades(ZERODHA)
+        self.assertEqual((r["broker"], r["count"], r["skipped_count"], i["added"]), ("Zerodha", 4, 1, 4))
+        _, i = self.add_trades(ZERODHA + "RELIANCE,INE002A01018,2023-05-02,NSE,EQ,EQ,buy,false,1,2400,6,b,x\n")
+        self.assertEqual((i["added"], i["already_there"]), (1, 4))
+        book = openpyxl.load_workbook(io.BytesIO(self.good("workbook", raw=True)))
+        text = "\n".join(str(c) for ws in book for row in ws.iter_rows(values_only=True) for c in row if c is not None)
+        self.assertIn("Zerodha", text)
+        self.assertNotIn("Interactive Brokers", text)
+
+    def test_groww_and_upstox(self):
+        r = self.good("upload", b"Order history\nName,Ravi\n\nStock name,Symbol,ISIN,Type,Quantity,Value,Exchange,Exchange Order Id,"
+                      b"Execution date and time,Order status\n"
+                      b'Infosys Ltd,INFY,INE009A01021,BUY,7,"10,500.00",NSE,99,13-02-2023 10:01 AM,Executed\n'
+                      b"Infosys Ltd,INFY,INE009A01021,SELL,7,1,NSE,98,14-02-2023 10:01 AM,Cancelled\n", "groww.csv")
+        self.assertEqual((r["count"], r["first"][0]["price"], r["first"][0]["date"]), (1, 1500, "2023-02-13"))
+        r = self.good("upload", b"Trade Date,Trade Time,Scrip Name,ISIN,Exchange,Segment,Side,Quantity,Price,Trade Value,Trade Num\n"
+                      b"05-06-2023,10:00,RELIANCE INDUSTRIES,INE002A01018,NSE,EQ,BUY,2,2500,5000,1\n", "x.csv")
+        self.assertEqual((r["broker"], r["first"][0]["symbol"], r["order"]), ("Upstox", "RELIANCE", "dmy?"))
+
+    def test_unknown_broker(self):
+        r = self.good("upload", b"When;What;B/S type;Nos;Cost each;Brok\n03/25/2024;TCS;B;3;4000;12\n04/02/2024;TCS;Gift;3;4000;0\n", "odd.csv")
+        self.assertFalse(r["ready"])
+        r = self.good("remap", {"token": r["token"], "header": r["header"],
+                                "cols": {"date": 0, "symbol": 1, "side": 2, "qty": 3, "price": 4, "fees": 5}})
+        self.assertEqual((r["count"], r["first"][0]["date"]), (1, "2024-03-25"))
+        self.assertIn("Gift", r["skipped"][0]["why"])
+
+    def test_excel_tradebook(self):
+        wb, f = openpyxl.Workbook(), io.BytesIO()
+        wb.active.append(["Trade Date", "Symbol", "Buy/Sell", "Qty", "Rate", "Brokerage"])
+        wb.active.append([dt.datetime(2022, 1, 10), "ITC", "Buy", 100, 220, 25])
+        wb.save(f)
+        r = self.good("upload", f.getvalue(), "trades.xlsx")
+        self.assertEqual((r["count"], r["first"][0]["fees"]), (1, 25))
+
+    # ---- NSE corporate actions ----
+    def test_split_bonus_dividend(self):
+        self.add_trades(ZERODHA)
+        head = '"SYMBOL","COMPANY NAME","SERIES","PURPOSE","FACE VALUE","EX-DATE"\n'
+        self.good("upload", (head + '"RELIANCE","R","EQ","Bonus 1:1","10","28-Oct-2024"\n'
+                             '"RELIANCE","R","EQ","Dividend - Rs 10 Per Share","10","19-Aug-2024"\n').encode(), "renamed.csv")
+        r = self.good("upload", (head + '"HDFCBANK","H","EQ","Face Value Split (Sub-Division) - From Rs 2/- Per Share To Re 1/- Per Share",'
+                                 '"2","19-Sep-2023"\n"HDFCBANK","H","EQ","Bonus 1:1 And Special Dividend - Rs 5 Per Share","1","26-Aug-2025"\n'
+                                 ).encode(), "CF-CA-equities-HDFCBANK-01-03-2021-to-31-12-2025.csv")
+        self.assertEqual([(p["symbol"], p["kind"], p["units"]) for p in r["state"]["actions"]["proposals"]],
+                         [("HDFCBANK", "split", 20), ("RELIANCE", "bonus", 20), ("HDFCBANK", "bonus", 15)])
+        while todo := r["state"]["actions"]["proposals"]:
+            r = self.good("accept_action", todo[0])
+        units = {h["id"]: h["units"] for h in self.view()["holdings"]}
+        self.assertEqual((units["IBKR:RELIANCE"], units["IBKR:HDFCBANK"]), (40, 70))
+        with open(self.dir / "SHARES_dividends_auto.csv", encoding="utf-8-sig", newline="") as f:
+            self.assertEqual(sorted(float(x["amount"]) for x in csv.DictReader(f)), [175, 200])
+
+    # ---- by hand ----
+    def test_typed_in(self):
+        t = {"holds": "shares", "side": "buy", "code": "itc", "date": "2022-01-10", "qty": "100", "price": "220", "fees": "25",
+             "portfolio": "SHARES", "person": "Ravi Example"}
+        self.good("add_manual", t)
+        self.good("set_price", {"symbol": "ITC", "price": "400", "date": "2025-12-23"})
+        h = self.view()["holdings"][0]
+        self.assertEqual((h["value"], h["invested"]), (40000, 22025))
+        self.good("add_other", {"name": "PPF", "value": "5,00,000", "basket": "3", "cls": "Debt", "as_of": "2025-12-01", "person": "Asha Example"})
+        self.assertEqual(self.view("person:Asha Example")["other_value"], 500000)
+        v = self.view()
+        self.assertEqual((v["value"], v["other_value"]), (40000, 500000))
+        r = self.good("add_manual", {**t, "side": "sell", "qty": "150", "date": "2023-01-10"})
+        self.assertTrue(any("More was sold" in x["text"] for x in r["state"]["checks"]))
+        sell = next(x for x in r["state"]["manual"] if x["side"] == "sell")
+        r = self.good("drop_manual", {"portfolio": "SHARES", "i": sell["i"], "date": sell["date"]})
+        self.assertFalse(any("More was sold" in x["text"] for x in r["state"]["checks"]))
+        self.assertEqual(self.call("add_manual", {**t, "holds": "funds", "code": "ABC"})[0], 400)
+
+    def test_name_class_and_basket(self):
+        self.add_cas()
+        h = next(x for x in self.view()["holdings"] if "Corporate Bond" in x["name"])
+        self.good("set_fund", {"id": h["key"], "name": "My bonds", "cls": "Debt", "basket": "2"})
+        h = next(x for x in self.view()["holdings"] if x["id"] == h["id"])
+        self.assertEqual((h["name"], h["cls"], h["basket"]), ("My bonds", "Debt", "2"))
+        self.assertAlmostEqual(self.view()["baskets"]["2"], h["value"], delta=1)
+        self.assertEqual(self.call("set_fund", {"id": h["key"], "name": "", "cls": "Lottery", "basket": ""})[0], 400)
+
+    def test_remove_portfolio(self):
+        self.add_cas()
+        self.add_trades(ZERODHA)
+        before = self.view("person:Asha Example")["value"]
+        r = self.good("remove_portfolio", {"portfolio": "RAVI"})
+        self.good("remove_portfolio", {"portfolio": "SHARES"})
+        self.assertAlmostEqual(self.view()["value"], before, delta=0.01)
+        self.assertFalse([f for f in self.dir.iterdir() if f.name.startswith(("RAVI", "SHARES"))])
+        with zipfile.ZipFile(r["saved"]) as z:
+            self.assertIn("RAVI_transactions.csv", z.namelist())
+        self.assertEqual(self.call("remove_portfolio", {"portfolio": "../ASHA"})[0], 400)
+        self.good("remove_portfolio", {"portfolio": "ASHA"})
+        self.assertEqual(self.good("state")["portfolios"], [])
+
+    def test_everything_sold(self):
+        self.add_trades("symbol,isin,trade_date,segment,trade_type,quantity,price,trade_id\n"
+                        "ITC,INE154A01025,2021-03-01,EQ,buy,10,200,1\nITC,INE154A01025,2023-03-01,EQ,sell,10,300,2\n")
+        v = self.view()
+        self.assertEqual((v["value"], v["gain"], self.good("state")["checks"]), (0, 1000, []))
+        self.good("workbook", raw=True)
+
+    # ---- the rest ----
+    def test_only_you_can_open_it(self):
+        self.assertEqual(self.call("state", cookie=False)[0], 401)
+        self.assertEqual(self.call("state", headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.call("state", headers={"Host": "laptop.example.ts.net"})[0], 200)
+        self.assertEqual(self.call("refresh", {}, headers={"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.call("refresh", {}, headers={"X-MF": "0"})[0], 403)
+        self.assertEqual(self.call("__init__", {})[0], 404)
+
+    def test_manual(self):
+        page = self.good("manual")["html"]
+        self.assertIn("No tax work", page)
+        self.assertIn("<table", page)
+        self.assertNotRegex(re.sub(r"<(pre|code)>.*?</\1>", "", page, flags=re.S), r"\*\*|`|\]\(|<script")
+
+    def test_junk(self):
+        for name, data in (("x.csv", b""), ("x.csv", b"hello"), ("x.pdf", b"%PDF-1.4 junk"), ("x.xlsx", b"PK junk"), ("a.png", bytes(range(256)))):
+            with self.subTest(name=name, data=data[:9]):
+                code, r = self.call("upload", data, name)
+                if code == 200 and r["kind"] == "cas":
+                    code, r = self.call("open_cas", {"token": r["token"], "password": ""})
+                self.assertIn(code, (200, 400))
+                self.assertNotIn("Traceback", str(r))
+
+    def test_restart_and_command_line(self):
+        self.add_cas()
+        self.add_trades(ZERODHA)
+        before, key = self.view(), self.key
+        self.stop()
+        out = subprocess.run([PYTHON, "-m", "samemoney.engine", "--data-dir", str(self.dir), "update", "--offline"],
+                             cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.start()
+        after = self.view()
+        for v in (before, after):
+            v.pop("history")  # the command line adds today's point; an offline rebuild on the page does not
+        self.assertEqual((self.key, after), (key, before))
+
+
+if __name__ == "__main__":
+    unittest.main()

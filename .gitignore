@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+dist/
+.DS_Store
+
+# Never commit statements, tradebooks or results
+*.pdf
+*.csv
+*.xlsx
+*.xls
+*.zip
+*.msi
+*_info.json
+app_*.json
+samemoney-data/

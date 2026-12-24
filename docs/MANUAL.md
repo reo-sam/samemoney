@@ -1,0 +1,141 @@
+# SameMoney manual
+
+SameMoney puts your Indian mutual funds and shares on one page: what they are worth, what you put in, your return, and what the same money would have made in the Nifty 50 or Nifty 500. It reads the statements you already get, and runs only on your own computer.
+
+## What it does not do
+
+- **No tax work.** It does not work out capital gains, tax harvesting, set-off, indexation, grandfathering or Schedule 112A, and it does not prepare anything for a tax return. This is deliberate and not on the way. The gains shown here are returns, not taxable gains, so don't use them in a return. For tax, use the capital gains statement from CAMS, KFintech or your broker, or a tool made for it such as [Chavanni](https://github.com/shantanugoel/chavanni).
+- **No advice.** It never tells you what to buy or sell.
+- **No NPS, EPF or foreign shares.** You can add their value by hand, under "FD, PPF, gold or anything else".
+- **No futures and options.** They are left out of broker files.
+- **No connection to your accounts.** It never asks for a broker, bank or email login.
+
+## Start
+
+**Windows, the easy way:** download the `.msi` file from the project's Releases page and double-click it. It needs nothing else and no administrator, and installs for you alone. Windows may warn that the publisher is unknown, because the file is not signed: choose More info, then Run anyway. Then open SameMoney from the Start menu. A work computer may still forbid installers.
+
+**Any system, from the source:** you need [uv](https://docs.astral.sh/uv/getting-started/installation/), a free tool that fetches Python and the two libraries used here.
+
+- **Windows:** double-click `start-windows.bat`.
+- **Mac:** double-click `start-mac.command`. If macOS refuses, right-click it and choose Open.
+- **Linux:** run `./start-linux.sh`.
+
+Your browser opens. Keep the small window open while you use the page; closing it stops the app. To look around with invented data first, add `--demo`, for example `start-windows.bat --demo`.
+
+## Add your data
+
+Everything goes in under **Add data**. Drop files there, several at once; the app works out what each one is.
+
+### Mutual funds: the CAS
+
+A CAS (Consolidated Account Statement) lists every mutual fund transaction under one email address.
+
+1. On [CAMS Online](https://www.camsonline.com/Investors/Statements/Consolidated-Account-Statement), ask for the **Detailed** statement. A summary has no transactions and can't be used.
+2. Choose a start date before your first investment, and include folios with a zero balance.
+3. Choose a password. The statement arrives by email as a PDF.
+4. Drop the PDF in and type the password. It is used once and not saved.
+
+The import stops if the transactions don't add up to the units printed on the statement. If one statement holds folios of several PANs, each PAN becomes its own portfolio. A newer CAS replaces the older one, so always ask for the full period.
+
+NSDL and CDSL statements can't be used: they list holdings without their purchase history.
+
+### Shares: any broker
+
+Download the tradebook, order history or trade report from your broker, as CSV or Excel, for every year since you opened the account.
+
+- **Zerodha, Groww and Upstox** layouts are recognised.
+- **Any other broker:** choose once which column is the date, the quantity and so on, then press "Read again with these".
+- **Interactive Brokers (India):** drop in Activity Statement CSVs for all years together.
+
+Before anything is stored you see the number of trades, the totals, and every row left out with the reason. Compare the totals with your broker's own report. Overlapping files are fine: trades already there are skipped.
+
+If the file has no charges column, brokerage and taxes on trades are not counted and your return reads slightly high.
+
+### Splits, bonuses and dividends
+
+Broker files don't contain these. Open **Actions**: it lists each share and the dates you still need from NSE, with a link. On NSE's page choose the symbol and dates, press Download (.csv), and drop the files into Add data.
+
+- **Dividends** are worked out by themselves: rupees per share times the shares you held before the ex-date, before TDS.
+- **Splits and bonuses** are shown for you to confirm. Check the number against your demat statement, then press "Record it".
+- **Demergers, mergers and rights** can't be worked out from NSE's text. Enter them by hand on the same screen.
+
+### Nifty 50 and Nifty 500
+
+1. Open [niftyindices.com, Historical Data](https://niftyindices.com/reports/historical-data).
+2. Choose the **Total Returns Index** report. The plain index leaves out dividends, which would flatter you, so it is refused.
+3. Pick the index, from before your first investment to today, and download the CSV. Download it in pieces if the site limits the dates.
+4. Drop the files in. Any index on that site works, and each is kept apart.
+
+### By hand
+
+- **A trade:** share or fund, with date, quantity, price and charges.
+- **FD, PPF, gold or anything else:** its value today. Save it again under the same name to update it.
+- **A price,** under Actions, for a share that has no NSE closing price, such as one listed only on BSE.
+
+## More than one person
+
+Every portfolio belongs to a person. Give the same person name to a CAS and a broker file and they are added together. With two or more people, buttons at the top switch between each person and everyone. Change the name under Add data, "What is in".
+
+## The screens
+
+- **Overview:** the total, the comparison with the index, value over time, each holding against the index, what it is made of, and money in and out by financial year.
+- **Holdings:** units, price, gain and XIRR for each. You can set a short name, asset class and basket, and download everything as an Excel workbook.
+- **Add data:** files, typed-in entries, and what is already in. Any broker file can be removed again.
+- **Actions:** what to download from NSE, and what to confirm.
+- **Checks:** old statements, missing prices, and shares where more was sold than bought.
+
+"Hide amounts" blanks every rupee figure, for when someone is looking over your shoulder.
+
+### Baskets
+
+A basket is a simple way to sort money by when you need it: 1 for cash-like, 2 for short-term debt, 3 for long-term. Funds are placed by their AMFI category the first time you refresh prices. Ignore baskets if you don't think that way; the asset class view is always there.
+
+### Value over time
+
+Without past NAVs, this has one point for each day you refreshed prices. "Fetch past NAVs" fills in the earlier years for mutual funds. Shares are left out of that chart, and the page says so, because there is no past price to use.
+
+## How the figures are worked out
+
+- **XIRR** is your yearly return, allowing for when each rupee went in and came out. It is shown only after a year; over shorter periods it swings wildly.
+- **Gain** is today's value, plus what you took out and dividends, minus what you put in.
+- **Costs:** stamp duty and broker charges count as money you paid. STT on fund redemptions is already taken out of the amount on the CAS.
+- **Against the index:** every rupee you put in or took out goes in or out of the index on the same day. The index has no costs, so matching it exactly means beating an index fund by that fund's fee.
+- **Index-adjusted multiple:** above 1.00 you beat the index, below it you trailed. It still works when large withdrawals make the other figures hard to read.
+- **Equity only:** the comparison starts with the equity you hold today, because debt and cash trail an equity index in a rising market by design.
+
+## Your data
+
+Everything is stored on your computer as plain CSV and JSON files, in `samemoney-data` in your home folder. On Windows that is `C:\Users\<you>\samemoney-data`. The exact folder is shown at the bottom of Add data. Set the environment variable `MF_DATA_DIR` or use `--data-dir` to put it elsewhere. Updating or uninstalling the app never touches it, so to erase everything, delete that folder yourself. **These files are not encrypted.** They hold your transactions and folio numbers, so keep them out of shared folders and git, and use your computer's own disk encryption. Only the last four characters of a PAN are kept.
+
+What goes online, and when:
+
+| When | Where | What that site learns |
+|---|---|---|
+| Refresh prices | AMFI and NSE | Nothing about your funds, whose prices come as one file. NSE is also asked about corporate actions for each share you hold, by symbol |
+| Fetch past NAVs | mfapi.in | The codes of your funds, never amounts |
+
+Nothing else goes online, and there is no tracking.
+
+Your CSV and JSON files are copied to `app_backups` before the first change each day, for the last 30 days of changes. A portfolio you remove is zipped there first. To move to another computer, copy the whole data folder.
+
+## On your phone
+
+The page fits a phone, but it runs on a computer. If both are on your own [Tailscale](https://tailscale.com) network:
+
+1. On the computer, start the app with its Tailscale name: `./start-linux.sh --no-open --allow-host mylaptop.tailnet-name.ts.net`
+2. Run `tailscale serve --bg 8770`
+3. Open the "Other device" link from the app's window once on the phone.
+
+Use `tailscale serve`, never `tailscale funnel`, which would put the page on the public internet. The link carries the key to the page: treat it like a password.
+
+## When something looks wrong
+
+- **A share's value halved or doubled:** a split or bonus isn't recorded. Look under Actions.
+- **"Priced from the last trade":** NSE has no closing price under that symbol. Set one under Actions, or correct the symbol in `equity_map.csv` in the data folder.
+- **"More was sold than bought":** an earlier tradebook, a split or a bonus is missing, or the shares came from another broker.
+- **The same fund appears twice in the total:** it is both in your CAS and in a broker's mutual fund file. Remove the broker file.
+- **A price refresh fails:** AMFI or NSE didn't answer. The last known prices stay; try again later.
+
+Please report problems on the project's GitHub page. Never attach a real CAS, tradebook or screenshot with your figures: describe the columns, or make up a few rows.
+
+SameMoney is free software under the GNU GPL, version 3 or later, and comes with no warranty. It is not connected with CAMS, KFintech, AMFI, NSE or any broker. Check figures that matter against your own statements.

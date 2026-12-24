@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "samemoney"
+description = "Indian mutual funds and shares from your CAS and tradebooks, on a page only you can open"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "reo-sam" }]
+requires-python = ">=3.11"
+dependencies = ["casparser>=1.5,<2", "openpyxl>=3.1,<4"]
+dynamic = ["version"]
+
+[project.scripts]
+samemoney = "samemoney.app:main"
+
+[dependency-groups]
+dev = ["reportlab>=4.2,<5"]
+
+[tool.hatch.version]
+path = "samemoney/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["samemoney"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"docs/MANUAL.md" = "samemoney/MANUAL.md"

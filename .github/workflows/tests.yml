@@ -1,0 +1,71 @@
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install uv
+        run: python -m pip install uv
+      - name: Tests
+        run: uv run --frozen python -m unittest discover -s tests -v
+      - name: Engine self-test
+        run: uv run --frozen python -m samemoney.engine --self-test
+
+  windows-installer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          init-shell: none
+      - name: Build
+        run: |
+          sudo apt-get update && sudo apt-get install -y wixl
+          python -m pip install uv
+          micromamba create -y -p "$RUNNER_TEMP/winpy" --platform win-64 -c conda-forge --override-channels python=3.13
+          uv run --no-project --python 3.13 --with pillow packaging/build_msi.py "$RUNNER_TEMP/winpy" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/*.msi
+          if-no-files-found: error
+
+  try-windows-installer:
+    needs: windows-installer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+      - name: Install, test, remove
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem *.msi).FullName
+          $dir = "$env:LOCALAPPDATA\Programs\SameMoney"
+          $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 80; exit 1 }
+          if (-not (Test-Path "$dir\python.exe")) { throw "not installed for the current user" }
+          if (-not (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "SameMoney*.lnk")) { throw "no Start menu entry" }
+          python -m pip install uv
+          $env:SAMEMONEY_PYTHON = "$dir\python.exe"
+          uv run --frozen python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstall failed" }
+          if (Test-Path "$dir\python.exe") { throw "files left behind" }
