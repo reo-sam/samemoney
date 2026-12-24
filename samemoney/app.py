@@ -31,6 +31,7 @@ import json
 import os
 import re
 import secrets
+import socketserver
 import sys
 import threading
 import traceback
@@ -1407,6 +1408,12 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     # On Windows "reuse" would let a second copy take the same port silently.
     allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        """HTTPServer's own version also looks up this computer's full name, which nothing here uses and which can take
+        half a minute on a Mac."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def already_running(port: int, key: str, data: Path) -> bool:
