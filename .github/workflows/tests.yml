@@ -75,7 +75,16 @@ jobs:
           $diff = Compare-Object (& $list $want) (& $list $dir)
           if ($diff) { $diff | Select-Object -First 20 | Format-Table -Auto; throw "$(@($diff).Count) files differ after the upgrade" }
           if (-not (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "SameMoney*.lnk")) { throw "no Start menu entry" }
-          $entries = @(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'SameMoney')
+          # one SameMoney, the new one, in the list that Windows Settings shows
+          $entries = @(foreach ($hive in 'HKCU:', 'HKLM:') { foreach ($node in 'Software', 'Software\WOW6432Node') {
+            $key = "$hive\$node\Microsoft\Windows\CurrentVersion\Uninstall"
+            if (Test-Path $key) { Get-ChildItem $key | Get-ItemProperty | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'SameMoney' } }
+          } })
+          $entries | Format-List PSPath, DisplayName, DisplayVersion, UninstallString, SystemComponent
+          $mi = New-Object -ComObject WindowsInstaller.Installer
+          $codes = @($mi.RelatedProducts('{1817A38B-D82A-4DE0-BC7C-DDBE9776A8D2}'))
+          $codes | ForEach-Object { "$_ version $($mi.ProductInfo($_, 'VersionString')) for all users: $($mi.ProductInfo($_, 'AssignmentType'))" }
+          if ($codes.Count -ne 1) { throw "expected one SameMoney installed, found $($codes.Count)" }
           if ($entries.Count -ne 1) { throw "expected one SameMoney in Settings, found $($entries.Count)" }
           if ("SameMoney $($entries[0].DisplayVersion)" -ne (& "$dir\python.exe" -m samemoney --version)) { throw "the old version is still there" }
           python -m pip install uv
