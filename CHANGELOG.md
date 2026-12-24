@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- A picture for each person and for everyone together, drawn by the app from the name. Press it for another design, to use a picture of your own, or to remove it.
+
 ## 0.5.0
 
 - Start from scratch without losing anything: a separate, empty set of data in its own folder, from the bottom of Add data. It can be open beside your usual data in another tab.

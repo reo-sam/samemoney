@@ -14,6 +14,7 @@ page and the workbook cannot disagree. What this file adds to the data folder:
     broker_csv/<P>/manual.csv trades typed in by hand
     app_people.json           which portfolios belong to which person
     app_goals.json            your goals and the holdings in each
+    app_art.json              the picture of each person and of everyone together
     app_settings.json         this page's key, actions you said don't apply, and the list of separate sets
     benchmark/<INDEX>/*.csv   a second index (the workbook uses the files directly in benchmark/)
     nav_history/<code>.csv    past NAVs, only after "Fetch past NAVs"
@@ -24,6 +25,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import contextlib
+import base64
 import csv
 import datetime as dt
 import html
@@ -609,6 +611,37 @@ class Sets:
         self.open.pop(i, None) if i else None
 
 
+# ================================================================= pictures ====
+MAX_PICTURE = 400_000
+
+
+def load_art(D: Path) -> dict:
+    """{"<scope>": {"kind": "art", "n": 2} | {"kind": "own", "data": "data:image/..."} | {"kind": "none"}}. A scope that isn't here
+    has the first design drawn from its name; the page does the drawing."""
+    f = D / "app_art.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+
+
+def save_art(D: Path, art: dict):
+    (D / "app_art.json").write_text(json.dumps(art, ensure_ascii=False), encoding="utf-8")
+
+
+def check_picture(data: str) -> str:
+    """Only real PNG, JPEG or WebP data, and small: the page has already redrawn and shrunk the user's file."""
+    m = re.fullmatch(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})", data)
+    try:
+        raw = base64.b64decode(m[2], validate=True) if m else b""
+    except ValueError:
+        raw = b""
+    kind = ("png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else "jpeg" if raw.startswith(b"\xff\xd8\xff") else
+            "webp" if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" else "")
+    if not m or kind != m[1]:
+        raise UserError("That picture could not be read. Use a PNG or JPEG file.")
+    if len(raw) > MAX_PICTURE:
+        raise UserError("That picture is too large, even after shrinking. Try another one.")
+    return data
+
+
 def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "set"
 
@@ -983,7 +1016,7 @@ class Book:
         return {"scopes": [{k: v for k, v in s.items() if k != "ports"} for s in self.scopes()] if ports else [],
                 "portfolios": ports, "people": sorted({p["person"] for p in ports}), "checks": self.checks(),
                 "actions": self.actions(), "manual": manual, "others": mp.load_other_assets(D) if D.exists() else [], "version": __version__, "hidden": Tabs.hidden,
-                "prices_at": settings(D).get("prices_at", ""), "data_dir": str(D),
+                "prices_at": settings(D).get("prices_at", ""), "data_dir": str(D), "art": load_art(D),
                 "nav_history": len(list((D / "nav_history").glob("*.csv"))) if (D / "nav_history").is_dir() else 0,
                 "workbook": str(self.r["status"]["workbook"]) if self.r else "", "demo": DEMO,
                 **(self.sets.describe(self.set_id) if self.sets else {})}
@@ -1316,6 +1349,22 @@ class Api:
         mp.write_csv(self.D / "fund_map.csv", list(fmap.values()), mp.FUND_MAP_FIELDS)
         return self.changed()
 
+    # ---- pictures ---
+    def set_art(self, q):
+        i, kind = str(q.get("id")), q.get("kind")
+        if i not in {s["id"] for s in self.b.scopes()}:
+            raise UserError("That portfolio is no longer there.")
+        if kind == "own":
+            new = {"kind": "own", "data": check_picture(str(q.get("data")))}
+        elif kind == "art":
+            new = {"kind": "art", "n": max(0, int(num(q.get("n")) or 0)) % 100000}
+        elif kind == "none":
+            new = {"kind": "none"}
+        else:
+            raise UserError("Choose a design, a picture of your own, or none.")
+        save_art(self.D, {**load_art(self.D), i: new})
+        return {"ok": True, "state": self.b.state()}
+
     # ---- goals ---
     def set_goal(self, q):
         """Add or change a goal. `items` is the full list of its holdings; one that was in another goal moves here."""
@@ -1433,7 +1482,13 @@ class Api:
         p = clean_name(q["portfolio"])
         if p not in mp.portfolios_in(self.D):
             raise UserError("No such portfolio.")
+        was, before = person_of(self.D, p), {s["id"] for s in self.b.scopes()}
         set_person(self.D, p, q["person"])
+        now, art = person_of(self.D, p), load_art(self.D)
+        # a person who is only renamed keeps the picture
+        if f"person:{was}" in art and f"person:{now}" not in before and f"person:{was}" not in {s["id"] for s in self.b.scopes()}:
+            art[f"person:{now}"] = art.pop(f"person:{was}")
+            save_art(self.D, art)
         if book_meta(self.D, p):
             rebuild_book(self.D, p)
         return self.changed()
@@ -1524,7 +1579,7 @@ def write_nav_history(path: Path, data: dict):
         csv.writer(fh).writerows(sorted(rows.items()))
 
 
-ACTIONS = {"new_set", "forget_set", "set_goal", "drop_goal", "remove_portfolio", "set_fund", "remap", "import_trades", "drop_file", "open_cas", "import_cas", "import_ibkr", "name_index", "add_manual",
+ACTIONS = {"set_art", "new_set", "forget_set", "set_goal", "drop_goal", "remove_portfolio", "set_fund", "remap", "import_trades", "drop_file", "open_cas", "import_cas", "import_ibkr", "name_index", "add_manual",
            "drop_manual", "add_other", "drop_other", "set_price", "move_person", "accept_action", "ignore_action",
            "add_adjustment", "refresh", "past_navs"}
 

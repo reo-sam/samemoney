@@ -47,6 +47,10 @@ svg text{fill:var(--dim);font-size:12px}@media(max-width:480px){td,th{padding-le
 #themes{max-width:1040px;margin:10px auto 0;padding:0 16px;display:flex;flex-wrap:wrap;gap:8px}#themes[hidden]{display:none}#themes button{display:flex;align-items:center;gap:8px;padding:8px 14px 8px 10px}#themes button[aria-pressed=true]{outline:2px solid var(--a);outline-offset:1px;font-weight:600}#themes i{width:26px;height:26px;border-radius:50%;border:1px solid var(--axis);flex:none}
 .own{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;align-items:center;background:var(--card);border:2px solid var(--a);border-radius:10px;padding:10px 14px;margin:0 0 12px}
 .set{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;gap:18px;flex-wrap:wrap}.top>div{min-width:0;flex:1 1 200px}
+.face{padding:0;border:0;background:none;min-height:0;border-radius:18px;overflow:hidden;line-height:0;flex:none}.face svg{width:88px;height:88px}.face img{max-width:160px;max-height:88px;width:auto;height:auto;display:block}.face:hover{filter:brightness(1.06)}
+.own-pic{border-radius:10px}.tiny{display:inline-flex;width:24px;height:24px;border-radius:50%;overflow:hidden;vertical-align:middle;margin:-2px 8px -2px -4px;flex:none}.tiny img{width:100%;height:100%;object-fit:cover}
+.artp{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}@media(max-width:480px){.face svg{width:64px;height:64px}.face img{max-width:120px;max-height:64px}.top{gap:14px;flex-wrap:nowrap}.top>div{flex-basis:0}.big{font-size:clamp(28px,8.6vw,48px)}}
 .goal{padding:14px 0;border-top:1px solid var(--line)}.goal:first-of-type{border-top:0}.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin:8px 0}.bar div{height:12px;border-radius:6px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600;padding:0}
 .tick{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:48px;padding:8px 0;border-top:1px solid var(--line)}.tick input{width:20px;height:20px;min-height:20px;margin:0}
@@ -58,7 +62,7 @@ svg text{fill:var(--dim);font-size:12px}@media(max-width:480px){td,th{padding-le
 <div id="busy" role="status"></div><div id="say" class="sr" aria-live="polite"></div>
 <script nonce="__NONCE__">
 'use strict';
-let S=null,V=null,HLP='',edit='',cutBy='class',pin=null,goal='',tab='home',scope='all',hide=false,idx=0,eqOnly=true,range=0,flash=[],queue=[],mapOpen=false;
+let S=null,V=null,HLP='',edit='',cutBy='class',pin=null,goal='',artOpen=false,tab='home',scope='all',hide=false,idx=0,eqOnly=true,range=0,flash=[],queue=[],mapOpen=false;
 /* the separate set this tab was opened for; empty for the usual data */
 const SET=new URLSearchParams(location.search).get('set')||'';
 try{hide=localStorage.getItem('mfhide')==='1';scope=localStorage.getItem('mfscope'+SET)||'all'}catch(e){}
@@ -89,8 +93,34 @@ function draw(){
  $('#app').innerHTML=own+demo+f+({home,hold,add,acts,check,help}[tab])();
  ({home:wireHome,hold:wireHold,add:wireAdd,acts:wireActs,check:wireGo,help:wireHelp})[tab]();
 }
-const scopeBar=()=>S.scopes.length>2?`<div class="pick" role="group" aria-label="Whose portfolio">${S.scopes.map(s=>`<button data-s="${esc(s.id)}" aria-pressed="${s.id===scope}">${esc(s.label)}${s.pan?` <span class="sm">${esc(s.pan.slice(-6))}</span>`:''}</button>`).join('')}</div>`:'';
-function wireScope(){$$('[data-s]').forEach(b=>b.onclick=()=>act(async()=>{scope=b.dataset.s;pin=null;goal='';try{localStorage.setItem('mfscope'+SET,scope)}catch(e){}await loadView()}))}
+/* ------------------------------------------------ pictures: drawn here from the name, so there is nothing to fetch or to credit */
+const INKS=[['#1f3a5f','#f2b134','#e4572e','#f7ead3'],['#0f4c4a','#f4c95d','#e07a5f','#e8f1e4'],['#4a1942','#f3a712','#e4506c','#fbe9d7'],['#22333b','#7fb7be','#f28f3b','#f6f0e4'],['#7a2e1d','#ffc857','#f1efe3','#2f6f73'],['#28336b','#f79ac0','#ffd166','#e9ecfb'],['#2d4a2b','#d9e76c','#f29559','#f5f1dc'],['#3b1f2b','#db5461','#f0c987','#e3f2ec']];
+function art(name,n,w,h){let x=2166136261;for(const c of name)x=Math.imul(x^c.codePointAt(0),16777619);const style=((x>>>0)%4+n)%4;x=Math.imul(x^(n*2654435761),1597334677)>>>0;
+ const R=()=>{x=x+0x6D2B79F5|0;let t=Math.imul(x^x>>>15,1|x);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296},pick=a=>a[Math.floor(R()*a.length)];
+ const [bg,a,b,c]=pick(INKS),q=[a,b,c].sort(()=>R()-.5);let o='';
+ if(style===0){const k=pick([8,10,12,16]),ring=(r1,r2,wd,col,off)=>{for(let i=0;i<k;i++)o+=`<path transform="rotate(${360/k*(i+off)} 48 48)" fill="${col}" d="M48 ${48-r1}C${48-wd} ${48-r1-(r2-r1)*.45} ${48-wd*.5} ${48-r2+(r2-r1)*.12} 48 ${48-r2}C${48+wd*.5} ${48-r2+(r2-r1)*.12} ${48+wd} ${48-r1-(r2-r1)*.45} 48 ${48-r1}Z"/>`};
+  ring(20,45,150/k,q[0],0);ring(16,34,120/k,q[1],.5);ring(7,22,76/k,q[2],0);for(let i=0;i<k;i++)o+=`<circle r="1.7" cx="48" cy="6" fill="${q[2]}" transform="rotate(${360/k*(i+.5)} 48 48)"/>`;o+=`<circle cx="48" cy="48" r="7" fill="${q[0]}"/><circle cx="48" cy="48" r="3" fill="${bg}"/>`}
+ else if(style===1){const sx=24+R()*48,sy=24+R()*14,r=11+R()*7;o+=`<circle cx="${sx}" cy="${sy}" r="${r+7}" fill="${a}" opacity=".25"/><circle cx="${sx}" cy="${sy}" r="${r}" fill="${a}"/>`;[[c,54,.4],[b,64,.75],[c,76,1]].forEach(([col,y,op],i)=>{const p=R()*6.3,m=7-i,f=.06+R()*.05;let d=`M0 96V${y}`;for(let t=0;t<=96;t+=4)d+=`L${t} ${(y+Math.sin(t*f+p)*m+Math.sin(t*f*2.3+p)*2).toFixed(1)}`;o+=`<path d="${d}V96Z" fill="${col}" opacity="${op}"/>`})}
+ else if(style===2){for(let i=0;i<4;i++)for(let j=0;j<4;j++){const X=i*24,Y=j*24,t=Math.floor(R()*4),s=pick(q),u=pick(q);o+=`<g transform="translate(${X} ${Y}) rotate(${t*90} 12 12)">${R()<.6?`<path d="M0 0H24A24 24 0 0 1 0 24Z" fill="${s}"/><path d="M0 0H12A12 12 0 0 1 0 12Z" fill="${bg}"/>`:`<path d="M0 0H24L0 24Z" fill="${s}"/><circle cx="16.5" cy="16.5" r="4" fill="${u}"/>`}</g>`}}
+ else{const L=(ang,len,wd,col,op=1)=>o+=`<path transform="rotate(${ang} 48 68)" fill="${col}" opacity="${op}" d="M48 68C${48-wd} ${68-len*.4} ${48-wd*.55} ${68-len*.8} 48 ${68-len}C${48+wd*.55} ${68-len*.8} ${48+wd} ${68-len*.4} 48 68Z"/>`;o+=`<circle cx="48" cy="38" r="${26+R()*6}" fill="${q[2]}" opacity=".28"/>`;[84,58].forEach(g=>{L(-g,40,13,q[0]);L(g,40,13,q[0])});[34,17].forEach(g=>{L(-g,44,13,q[1]);L(g,44,13,q[1])});L(0,48,13,q[0]);L(0,30,7,q[2]);for(let i=0;i<4;i++)o+=`<path d="M${10+i*7} ${74+i*5.5}H${86-i*7}" stroke="${q[2]}" stroke-width="2" stroke-linecap="round" opacity="${.85-i*.17}"/>`}
+ return `<svg viewBox="0 0 96 96" width="${w}" height="${h}" aria-hidden="true"><rect width="96" height="96" fill="${bg}"/>${o}</svg>`}
+const artOf=id=>(S.art||{})[id]||{kind:'art',n:0};
+/* one person alone is "Everyone" too: draw from the real names, so that not every household gets the same picture */
+const seed=id=>id==='all'?S.people.join(' & ')||'Everyone':id.replace(/^person:/,'');
+function face(id,big){const x=artOf(id),pic=(w)=>x.kind==='own'?`<img src="${esc(x.data)}" alt="">`:art(seed(id),x.n,w,w);
+ if(!big)return x.kind==='none'?'':`<span class="tiny">${pic(24)}</span>`;
+ return x.kind==='none'?'':`<button class="face${x.kind==='own'?' own-pic':''}" id="face" aria-expanded="${artOpen}" aria-label="Change the picture" title="Change the picture">${pic(88)}</button>`}
+function artPanel(){const x=artOf(scope);if(!artOpen)return x.kind==='none'?'<button class="link sm" id="face">Add a picture</button>':'';
+ return `<div class="artp" role="group" aria-label="Picture"><div class="row">${`<button id="anext">${x.kind==='art'?'Another design':'Draw one'}</button>`}<button id="aown">Use my own picture</button>${x.kind==='none'?'':'<button id="anone">Remove</button>'}<button class="link" id="adone">Done</button></div><input type="file" id="afile" accept="image/*" class="sr" tabindex="-1"><p class="dim sm" style="margin:8px 0 0">The designs are drawn from the name, on this computer. Your own picture stays here too; it is made smaller, and hidden details such as where a photo was taken are dropped.</p><div id="aerr" role="alert"></div></div>`}
+function wireArt(){const f=$('#face'),x=artOf(scope);if(f)f.onclick=()=>{artOpen=!artOpen;draw();const t=$('#anext')||$('#face');if(t)t.focus()};if(!artOpen)return;
+ const set=async(d,to)=>{try{const r=await post('set_art',{id:scope,...d});S=r.state;draw();const t=$(to);if(t)t.focus()}catch(e){$('#aerr').innerHTML=`<div class="note bad" style="margin-top:10px">${esc(e.message)}</div>`}};
+ $('#anext').onclick=()=>set({kind:'art',n:x.kind==='art'?x.n+1:0},'#anext');if($('#anone'))$('#anone').onclick=()=>{artOpen=false;set({kind:'none'},'#face')};$('#adone').onclick=()=>{artOpen=false;draw();if($('#face'))$('#face').focus()};
+ $('#aown').onclick=()=>$('#afile').click();$('#afile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{set({kind:'own',data:await shrink(file)},'#aown')}catch(err){$('#aerr').innerHTML='<div class="note bad" style="margin-top:10px">That picture could not be read. Use a PNG or JPEG file.</div>'}}}
+/* redrawn on a canvas, whole and at most 480 by 264: that drops the photo's hidden data as well */
+async function shrink(file){const m=await createImageBitmap(file),k=Math.min(1,480/m.width,264/m.height),c=document.createElement('canvas');c.width=Math.max(1,Math.round(m.width*k));c.height=Math.max(1,Math.round(m.height*k));const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(m,0,0,c.width,c.height);let u=c.toDataURL('image/webp',.9);if(u.length>5e5)u=c.toDataURL('image/jpeg',.85);return u}
+
+const scopeBar=()=>S.scopes.length>2?`<div class="pick" role="group" aria-label="Whose portfolio">${S.scopes.map(s=>`<button data-s="${esc(s.id)}" aria-pressed="${s.id===scope}">${face(s.id)}${esc(s.label)}${s.pan?` <span class="sm">${esc(s.pan.slice(-6))}</span>`:''}</button>`).join('')}</div>`:'';
+function wireScope(){$$('[data-s]').forEach(b=>b.onclick=()=>act(async()=>{scope=b.dataset.s;pin=null;goal='';artOpen=false;try{localStorage.setItem('mfscope'+SET,scope)}catch(e){}await loadView()}))}
 const empty=()=>`<div class="card"><h2>Nothing imported yet</h2><p>Start with a detailed CAS from CAMS or KFintech, or a tradebook from your broker.</p><button class="main" data-go="add">Add data</button></div>`;
 
 /* ------------------------------------------------ overview */
@@ -99,7 +129,7 @@ function home(){
  if(!V||!V.scope)return S.checks.map(c=>`<div class="note ${c.level}">${esc(c.text)}</div>`).join('')+empty();
  idx=Math.min(idx,Math.max(0,V.bench.length-1));const B=V.bench[idx],x=B&&B[eqOnly&&B.equity?'equity':'all'];
  const total=V.value+V.other_value;
- let h=scopeBar()+`<div class="card"><div class="dim sm">${esc(V.label)}, prices to ${day(V.end)}</div><div class="big">${inr(total)}</div>
+ let h=scopeBar()+`<div class="card"><div class="top">${face(scope,true)}<div><div class="dim sm">${esc(V.label)}, prices to ${day(V.end)}</div><div class="big">${inr(total)}</div></div></div>${artPanel()}
  ${S.actions.proposals.length?`<div class="note warn">${S.actions.proposals.length} split, bonus or similar event not recorded yet (${[...new Set(S.actions.proposals.map(x=>x.symbol))].map(esc).join(', ')}). Those shares are counted wrongly until you deal with it. <button class="link" data-go="acts">Look at it</button></div>`:''}${V.other_value?`<div class="dim sm">${inr(V.value)} in funds and shares, ${inr(V.other_value)} in other assets</div>`:''}
  <div class="k"><div><span>Net money in</span><b>${inr(V.invested-V.withdrawn)}</b></div><div><span>Gain</span><b>${inr(V.gain)}</b></div><div><span>XIRR since ${V.first.slice(0,4)}</span><b>${pct(V.xirr)}</b></div></div></div>`;
  h+=`<div class="card"><h2>Against the index</h2>`;
@@ -195,7 +225,7 @@ function line(el,P,cols){const W=Math.max(280,el.clientWidth),H=W>600?300:240,L=
  const tip=$('.tip',el),cx=$('#cx',el),svg=$('svg',el),dots=i=>cols.forEach(c=>{const o=$(`circle[data-c="${c.i}"]`,el),v=P[i][c.i];o.setAttribute('visibility',v==null?'hidden':'visible');if(v!=null){o.setAttribute('cx',X(i));o.setAttribute('cy',Y(v))}});const mv=e=>{const r=svg.getBoundingClientRect(),i=Math.max(0,Math.min(P.length-1,Math.round((e.clientX-r.left-L)/(W-L-R)*(P.length-1)))),p=P[i];cx.setAttribute('x1',X(i));cx.setAttribute('x2',X(i));cx.setAttribute('visibility','visible');dots(i);const lead=cols.length>2&&p[cols[1].i]!=null?p[1]-p[cols[1].i]:null;tip.innerHTML=`<b>${day(p[0])}</b>`+cols.map(c=>`<div style="display:flex;gap:7px;align-items:center"><i style="width:9px;height:9px;border-radius:50%;background:${c.c}"></i><span style="margin-right:auto">${esc(c.n)}</span>&nbsp; ${inr(p[c.i])}</div>`).join('')+(lead==null?'':`<div class="dim">${inr(Math.abs(lead))} ${lead>=0?'ahead':'behind'}</div>`);tip.style.display='block';const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-tw,X(i)+(X(i)>W/2?-tw-10:10)))+'px';tip.style.top='8px'};
  svg.onpointermove=mv;svg.onpointerdown=mv;svg.onpointerleave=()=>{dots(P.length-1);tip.style.display='none';cx.setAttribute('visibility','hidden')}}
 function wireGo(){$$('[data-go]').forEach(b=>b.onclick=()=>{tab=b.dataset.go;flash=[];draw();scrollTo(0,0)})}
-function wireHome(){wireScope();wireGo();wireSplit();wireGoals();if($('#fy'))drawYears($('#fy'));
+function wireHome(){wireScope();wireGo();wireSplit();wireGoals();wireArt();if($('#fy'))drawYears($('#fy'));
  $$('[data-i]').forEach(b=>b.onclick=()=>{idx=+b.dataset.i;draw()});$$('[data-r]').forEach(b=>b.onclick=()=>{range=+b.dataset.r;draw()});const q=$('#eq');if(q)q.onchange=()=>{eqOnly=q.checked;draw()};
  const n=$('#navs');if(n)n.onclick=()=>act(async()=>{const r=await post('past_navs',{},'Fetching past NAVs…');tell(r.failed.length?'warn':'good',`Past NAVs fetched for ${r.fetched} fund${r.fetched===1?'':'s'}.`+(r.failed.length?` Not found: ${r.failed.join('; ')}`:''))});
  const el=$('#line');if(!el)return;if(V.curve){const P=range?V.curve.points.slice(-range-1):V.curve.points,c=[{i:1,n:'Your funds',c:'var(--a)'}];if(V.bench.length)c.push({i:3+idx,n:V.bench[idx].name,c:'var(--b)',d:'2 3'});c.push({i:2,n:'Net money in',c:'var(--c)',d:'11 4'});if(P.length>1)line(el,P,c)}else line(el,V.history,[{i:1,n:'Value',c:'var(--a)'},{i:2,n:'Net money in',c:'var(--c)',d:'11 4'}])}

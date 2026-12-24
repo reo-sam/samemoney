@@ -302,6 +302,27 @@ class App(unittest.TestCase):
         self.assertEqual([x["name"] for x in self.view()["goals"]["list"]], ["House"])
         self.assertFalse(any(x["goal"] for x in self.view()["goals"]["items"]))
 
+    # ---- pictures ----
+    def test_pictures(self):
+        self.add_trades(ZERODHA)
+        png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        self.assertEqual(self.good("state")["art"], {})
+        self.good("set_art", {"id": "all", "kind": "art", "n": 3})
+        r = self.good("set_art", {"id": "person:Ravi Example", "kind": "own", "data": png})
+        self.assertEqual(r["state"]["art"], {"all": {"kind": "art", "n": 3}, "person:Ravi Example": {"kind": "own", "data": png}})
+        svg = "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIi8+"
+        for bad in (svg, png.replace("image/png", "image/jpeg"), "https://example.com/x.png", png + '" onerror="x', "", None,
+                    "data:image/png;base64," + "iVBORw0KGgoA" + "A" * 600000):
+            with self.subTest(bad=str(bad)[:40]):
+                self.assertEqual(self.call("set_art", {"id": "all", "kind": "own", "data": bad})[0], 400)
+        self.assertEqual(self.call("set_art", {"id": "person:Nobody", "kind": "none"})[0], 400)
+        self.assertEqual(self.call("set_art", {"id": "all", "kind": "gif"})[0], 400)
+        r = self.good("move_person", {"portfolio": "SHARES", "person": "Ravi E."})  # renamed: the picture goes along
+        self.assertEqual(r["state"]["art"]["person:Ravi E."]["data"], png)
+        self.assertNotIn("person:Ravi Example", r["state"]["art"])
+        self.good("set_art", {"id": "all", "kind": "none"})
+        self.assertEqual(self.good("state")["art"]["all"], {"kind": "none"})
+
     # ---- separate sets ----
     def test_separate_set(self):
         self.add_cas()

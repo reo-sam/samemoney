@@ -103,6 +103,16 @@ Every portfolio belongs to a person. Give the same person name to a CAS and a br
 
 "Hide amounts" blanks every rupee figure, for when someone is looking over your shoulder.
 
+### Pictures
+
+Each person, and everyone together, has a picture beside the total. The app draws it from the name, so it is always the same for the same name. Press the picture to change it:
+
+- **Another design** draws a new one.
+- **Use my own picture** takes a file from your computer, such as PNG or JPEG. It is shown whole, not cropped. The app keeps only a small copy, without the hidden details a photo can carry, such as where it was taken.
+- **Remove** leaves only the figures. "Add a picture" brings it back.
+
+Nothing is fetched from the internet for this. The drawn designs are free for you to use and share. If you publish a screenshot with a picture of your own in it, make sure you may share that picture.
+
 ### Goals
 
 A goal is what some of your money is for, such as retirement or a house. On the Overview, press **Add a goal**, give it a name, and tick the holdings that belong to it.
