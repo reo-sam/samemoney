@@ -57,7 +57,7 @@ def payload(winpy, out):
     dll = next(p for p in winpy.glob("python3??.dll"))
     if dll.stem != f"python{sys.version_info[0]}{sys.version_info[1]}":
         sys.exit(f"Run this with the same Python version as {dll.name}.")
-    for f in [winpy / "python.exe", dll, winpy / "python3.dll", winpy / "LICENSE_PYTHON.txt", *winpy.glob("vcruntime140*.dll"),
+    for f in [winpy / "python.exe", winpy / "pythonw.exe", dll, winpy / "python3.dll", winpy / "LICENSE_PYTHON.txt", *winpy.glob("vcruntime140*.dll"),
               winpy / "msvcp140.dll", *(winpy / "Library" / "bin" / n for n in DLLS)]:
         if f.exists() and not f.name.endswith("_threads.dll"):
             shutil.copy(f, out / f.name)
@@ -94,7 +94,8 @@ def payload(winpy, out):
         if src.is_dir() and m["name"] in ("openssl", "libsqlite", "libexpat", "libffi", "liblzma", "bzip2", "libbz2", "libzlib", "libmpdec"):
             shutil.copytree(src, out / "licenses" / m["name"])
     compileall.compile_dir(site, quiet=2, stripdir=str(site), invalidation_mode=UNCHECKED)
-    (out / "start.cmd").write_bytes(f"""@echo off
+    # The Start menu entry has no window (pythonw.exe). This one has, for finding out why something doesn't work.
+    (out / "start with window.cmd").write_bytes(f"""@echo off
 title {PRODUCT} - keep this window open while you use the page
 "%~dp0python.exe" -B -m {PACKAGE} %*
 echo.
@@ -145,10 +146,10 @@ def wxs(folder, version):
       </Directory>
       <Directory Id="ProgramMenuFolder">
         <Component Id="shortcuts" Guid="{str(uuid.uuid5(uuid.UUID(UPGRADE), 'shortcuts')).upper()}" Win64="yes">
-          <Shortcut Id="sApp" Name="{PRODUCT}" Target="[INSTALLDIR]start.cmd" WorkingDirectory="INSTALLDIR" Icon="app.ico"
-                    Description="Your mutual funds and shares, on a page only you can open"/>
-          <Shortcut Id="sDemo" Name="{PRODUCT} (demo)" Target="[INSTALLDIR]start.cmd" Arguments="--demo" WorkingDirectory="INSTALLDIR"
-                    Icon="app.ico" Description="The same page with invented data"/>
+          <Shortcut Id="sApp" Name="{PRODUCT}" Target="[INSTALLDIR]pythonw.exe" Arguments="-B -m {PACKAGE} --hidden"
+                    WorkingDirectory="INSTALLDIR" Icon="app.ico" Description="Your mutual funds and shares, on a page only you can open"/>
+          <Shortcut Id="sDemo" Name="{PRODUCT} (demo)" Target="[INSTALLDIR]pythonw.exe" Arguments="-B -m {PACKAGE} --hidden --demo"
+                    WorkingDirectory="INSTALLDIR" Icon="app.ico" Description="The same page with invented data"/>
           <RegistryValue Root="HKCU" Key="Software\\{PRODUCT}" Name="installed" Type="integer" Value="1" KeyPath="yes"/>
         </Component>
       </Directory>

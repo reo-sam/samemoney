@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -261,6 +262,39 @@ class App(unittest.TestCase):
         v = self.view()
         self.assertEqual((v["value"], v["gain"], self.good("state")["checks"]), (0, 1000, []))
         self.good("workbook", raw=True)
+
+    # ---- without a window, as from the Windows Start menu ----
+    def start_hidden(self, idle):
+        self.stop()
+        self.proc = subprocess.Popen([PYTHON, "-m", "samemoney", "--data-dir", str(self.dir), "--no-open", "--port", str(self.port),
+                                      "--hidden", str(idle)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                return self.good("state")
+            except OSError:
+                time.sleep(0.2)
+        self.fail("the program did not start")
+
+    def test_hidden_quit(self):
+        self.assertFalse(self.good("state")["hidden"])
+        self.assertEqual(self.call("quit", {})[0], 404)
+        self.assertTrue(self.start_hidden(300)["hidden"])
+        second = subprocess.run([PYTHON, "-m", "samemoney", "--data-dir", str(self.dir), "--no-open", "--port", str(self.port), "--hidden"],
+                                cwd=ROOT, timeout=60)
+        self.assertEqual(second.returncode, 0)  # found the first one, and did not start a second on the same data
+        self.assertEqual(self.call("quit", {}, headers={"X-MF": "0"})[0], 403)
+        self.good("quit", {})
+        self.assertEqual(self.proc.wait(20), 0)
+        self.assertEqual(self.proc.stdout.read(), b"")
+        self.assertNotIn(self.key, (self.dir / "app_errors.log").read_text(encoding="utf-8"))
+
+    def test_hidden_stops_after_its_tab_is_closed(self):
+        self.start_hidden(3)
+        tab = urllib.request.urlopen(urllib.request.Request(self.url + "/api/open", headers={"Cookie": "mfkey=" + self.key}), timeout=30)
+        time.sleep(7)
+        self.assertIsNone(self.proc.poll(), "it stopped although its tab was open")
+        tab.close()
+        self.assertEqual(self.proc.wait(40), 0)
 
     # ---- the rest ----
     def test_only_you_can_open_it(self):

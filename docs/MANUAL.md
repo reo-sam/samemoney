@@ -12,7 +12,7 @@ SameMoney puts your Indian mutual funds and shares on one page: what they are wo
 
 ## Start
 
-**Windows, the easy way:** download the `.msi` file from the project's [Releases page](https://github.com/reo-sam/samemoney/releases) and double-click it. It needs nothing else and no administrator, and installs for you alone. Windows may warn that the publisher is unknown, because the file is not signed: choose More info, then Run anyway. Then open SameMoney from the Start menu. A work computer may still forbid installers.
+**Windows, the easy way:** download the `.msi` file from the project's [Releases page](https://github.com/reo-sam/samemoney/releases) and double-click it. It needs nothing else and no administrator, and installs for you alone. Windows may warn that the publisher is unknown, because the file is not signed: choose More info, then Run anyway. Then open SameMoney from the Start menu: only your browser opens. To stop it, press **Quit** on the page, or close the tab and it stops by itself after five minutes. A work computer may still forbid installers.
 
 **Any system, from the source:** you need [uv](https://docs.astral.sh/uv/getting-started/installation/), a free tool that fetches Python and the two libraries used here.
 
@@ -20,7 +20,7 @@ SameMoney puts your Indian mutual funds and shares on one page: what they are wo
 - **Mac:** double-click `start-mac.command`. If macOS refuses, open System Settings, Privacy & Security, scroll down and choose Open Anyway.
 - **Linux:** run `./start-linux.sh`.
 
-Your browser opens. Keep the small window open while you use the page; closing it stops the app. To look around with invented data first, add `--demo`, for example `start-windows.bat --demo`.
+Your browser opens. Started this way there is also a small window: keep it open while you use the page; closing it stops the app. To look around with invented data first, add `--demo`, for example `start-windows.bat --demo`.
 
 ## Add your data
 
@@ -137,6 +137,7 @@ Use `tailscale serve`, never `tailscale funnel`, which would put the page on the
 - **"Priced from the last trade":** NSE has no closing price under that symbol. Set one under Actions, or correct the symbol in `equity_map.csv` in the data folder.
 - **"More was sold than bought":** an earlier tradebook, a split or a bonus is missing, or the shares came from another broker.
 - **The same fund appears twice in the total:** it is both in your CAS and in a broker's mutual fund file. Remove the broker file.
+- **On Windows, nothing opens from the Start menu:** open `start with window.cmd` in `%LOCALAPPDATA%\Programs\SameMoney` to see the message. Errors are also written to `app_errors.log` in the data folder.
 - **A price refresh fails:** AMFI or NSE didn't answer. The last known prices stay; try again later.
 
 Please report problems on the project's GitHub page. Never attach a real CAS, tradebook or screenshot with your figures: describe the columns, or make up a few rows.

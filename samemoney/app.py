@@ -34,6 +34,7 @@ import secrets
 import socketserver
 import sys
 import threading
+import time
 import traceback
 import urllib.parse
 import urllib.request
@@ -857,7 +858,7 @@ class Book:
                   for n, t in enumerate(read_batches(D, p["name"]).get("manual.csv", []))]
         return {"scopes": [{k: v for k, v in s.items() if k != "ports"} for s in self.scopes()] if ports else [],
                 "portfolios": ports, "people": sorted({p["person"] for p in ports}), "checks": self.checks(),
-                "actions": self.actions(), "manual": manual, "others": mp.load_other_assets(D) if D.exists() else [], "version": __version__,
+                "actions": self.actions(), "manual": manual, "others": mp.load_other_assets(D) if D.exists() else [], "version": __version__, "hidden": Tabs.hidden,
                 "prices_at": settings(D).get("prices_at", ""), "data_dir": str(D),
                 "nav_history": len(list((D / "nav_history").glob("*.csv"))) if (D / "nav_history").is_dir() else 0,
                 "workbook": str(self.r["status"]["workbook"]) if self.r else "", "demo": DEMO}
@@ -1423,6 +1424,35 @@ class Server(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
+class Tabs:
+    """With --hidden there is no window to close, so the app stops by itself once its page has been closed for a while.
+    An open tab holds one request to /api/open; that works even when the browser slows down timers in background tabs."""
+    hidden = False
+    count, seen = 0, 0.0
+    lock = threading.Lock()
+
+    @classmethod
+    def change(cls, by: int):
+        with cls.lock:
+            cls.count += by
+            cls.seen = time.monotonic()
+
+    @classmethod
+    def watch(cls, httpd, idle: float):
+        while cls.count or time.monotonic() - cls.seen < idle:
+            time.sleep(min(2, idle / 4))
+        with LOCK:  # never in the middle of an import or a refresh
+            httpd.shutdown()
+
+
+def tell(text: str):
+    """The message box for a start without a window. Elsewhere the text goes where errors go."""
+    print(text, file=sys.stderr)
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, "SameMoney", 0x10)
+
+
 def already_running(port: int, key: str, data: Path) -> bool:
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{port}/api/state", headers={"Cookie": f"mfkey={key}"})
@@ -1479,6 +1509,21 @@ class Handler(BaseHTTPRequestHandler):
             csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; "
                    "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
             return self.reply(200, page, "text/html; charset=utf-8", Content_Security_Policy=csp)
+        if url.path == "/api/open" and Tabs.hidden:
+            Tabs.change(1)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                while True:
+                    self.wfile.write(b": still here\n\n")
+                    self.wfile.flush()
+                    time.sleep(5)
+            except OSError:  # the tab was closed
+                return
+            finally:
+                Tabs.change(-1)
         with LOCK:
             if url.path == "/api/state":
                 return self.reply(200, self.api.b.state())
@@ -1509,6 +1554,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(413, {"error": "That file is too large."})
         body = self.rfile.read(n)
         name = self.path.removeprefix("/api/")
+        if name == "quit" and Tabs.hidden:
+            with LOCK:
+                self.reply(200, {"closed": True})
+                threading.Thread(target=self.server.shutdown).start()
+            return
         try:
             with LOCK:
                 if name == "upload":
@@ -1529,7 +1579,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main(argv=None):
-    global DEMO
     ap = argparse.ArgumentParser(description="SameMoney: your mutual funds and shares, on a page only you can open")
     ap.add_argument("--data-dir", default=mp.DEFAULT_DATA_DIR, help="where your data is kept (now %(default)s)")
     ap.add_argument("--version", action="version", version=f"SameMoney {__version__}")
@@ -1537,50 +1586,88 @@ def main(argv=None):
     ap.add_argument("--no-open", action="store_true", help="don't open the browser")
     ap.add_argument("--allow-host", action="append", default=[], help="another name this page is reached by, e.g. through `tailscale serve`")
     ap.add_argument("--demo", action="store_true", help="invented data in a temporary folder")
+    ap.add_argument("--hidden", nargs="?", type=float, const=300, metavar="SECONDS",
+                    help="for a start without a window: errors go to app_errors.log in the data folder, the page has a Quit button, and the "
+                         "app stops when its page has been closed for this long (300)")
     a = ap.parse_args(argv)
+    if a.hidden is None:
+        return run(a)
+    Tabs.hidden = True
+    try:
+        run(a)
+    except BaseException as e:
+        traceback.print_exc()
+        tell(f"SameMoney could not start.\n\n{e if isinstance(e, (SystemExit, OSError)) else f'{type(e).__name__}: {e}'}")
+        raise SystemExit(1) from None
+
+
+def errors_to(f: Path):
+    """There may be no console at all, as under pythonw.exe. What is normally printed holds the page's key, so it is dropped."""
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    mode = "w" if f.exists() and f.stat().st_size > 200_000 else "a"
+    sys.stderr = open(f, mode, encoding="utf-8", errors="replace", buffering=1)
+
+
+def run(a):
+    global DEMO
+    DEMO = a.demo
     if a.demo:
         import tempfile
-
-        from . import demo
-        DEMO = True
         data = Path(tempfile.mkdtemp(prefix="samemoney_demo_"))
-        demo.build(data, sys.modules[__name__])
     else:
         data = Path(a.data_dir).expanduser()
-    key = settings(data).get("key") if data.exists() else None
+        data.mkdir(parents=True, exist_ok=True)
+    if Tabs.hidden:
+        errors_to(data / "app_errors.log")
+    key = settings(data).get("key")
     if not key:
         key = secrets.token_urlsafe(24)
-        data.mkdir(parents=True, exist_ok=True)
         save_settings(data, key=key)
-    if not a.demo and already_running(a.port, key, data):
-        print("SameMoney is already running. Opening its page.")
-        if not a.no_open:
-            webbrowser.open(f"http://127.0.0.1:{a.port}/?key={key}")
-        return
-    book = Book(data)
-    print("Reading your portfolio ...")
-    book.run(offline=True)
+
+    def link(port):
+        return f"http://127.0.0.1:{port}/?key={key}"
+
     for port in range(a.port, a.port + 10):
         try:
             httpd = Server(("127.0.0.1", port), Handler)
             break
         except OSError:
-            continue
+            if not a.demo and already_running(port, key, data):
+                print("SameMoney is already running. Opening its page.")
+                if not a.no_open:
+                    webbrowser.open(link(port))
+                return
     else:
         raise SystemExit(f"Ports {a.port} to {a.port + 9} are all in use.")
+    book = Book(data)
     Handler.api, Handler.key = Api(book), key
     Handler.hosts = {f"127.0.0.1:{port}", f"localhost:{port}", *(h.lower() for h in a.allow_host)}
-    link = f"http://127.0.0.1:{port}/?key={key}"
-    print(f"\nData folder: {data}\nOpen:        {link}")
+    with LOCK:  # the page opens at once and waits for its figures
+        server = threading.Thread(target=httpd.serve_forever)
+        server.start()
+        try:
+            print("Reading your portfolio ...", flush=True)
+            if not a.no_open:
+                webbrowser.open(link(port))
+            if a.demo:
+                from . import demo
+                demo.build(data, sys.modules[__name__])
+            book.run(offline=True)
+        except BaseException:
+            httpd.shutdown()
+            raise
+    print(f"\nData folder: {data}\nOpen:        {link(port)}")
     for h in a.allow_host:
         print(f"Other device: https://{h}/?key={key}")
     print("\nKeep this window open while you use the page. Close it (or press Ctrl+C) to stop.", flush=True)
-    if not a.no_open:
-        threading.Timer(0.5, webbrowser.open, [link]).start()
+    if a.hidden is not None:
+        Tabs.seen = time.monotonic()
+        threading.Thread(target=Tabs.watch, args=(httpd, a.hidden), daemon=True).start()
     try:
-        httpd.serve_forever()
+        while server.is_alive():
+            server.join(1)
     except KeyboardInterrupt:
-        pass
+        httpd.shutdown()
 
 
 if __name__ == "__main__":

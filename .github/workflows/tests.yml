@@ -47,7 +47,7 @@ jobs:
   try-windows-installer:
     needs: windows-installer
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -75,6 +75,27 @@ jobs:
           $env:SAMEMONEY_PYTHON = "$dir\python.exe"
           uv run --frozen python -m unittest discover -s tests -v
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # the Start menu entry itself: no window, a working page, and it stops when told to
+          $env:MF_DATA_DIR = "$env:RUNNER_TEMP\hidden data"
+          Start-Process ((Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "SameMoney.lnk").FullName)
+          $state = $null
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            try {
+              $key = (Get-Content "$env:MF_DATA_DIR\app_settings.json" | ConvertFrom-Json).key
+              $web = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+              $web.Cookies.Add((New-Object System.Net.Cookie('mfkey', $key, '/', '127.0.0.1')))
+              $state = Invoke-RestMethod http://127.0.0.1:8770/api/state -WebSession $web; break
+            } catch { }
+          }
+          if (-not $state.hidden) { throw "the Start menu entry did not start SameMoney" }
+          $run = @(Get-CimInstance Win32_Process | Where-Object ExecutablePath -like "$dir\*")
+          if ($run.Count -ne 1 -or $run[0].Name -ne 'pythonw.exe') { throw "unexpected processes: $($run.Name)" }
+          if ((Get-Process -Id $run[0].ProcessId).MainWindowHandle -ne 0) { throw "it shows a window" }
+          if (Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $run[0].ProcessId -and $_.Name -in 'conhost.exe', 'cmd.exe' }) { throw "it has a console" }
+          Invoke-RestMethod http://127.0.0.1:8770/api/quit -Method Post -Headers @{ 'X-MF' = '1' } -Body '{}' -WebSession $web | Out-Null
+          Wait-Process -Id $run[0].ProcessId -Timeout 20
+          Get-Content "$env:MF_DATA_DIR\app_errors.log"
           $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall failed" }
           if (Test-Path "$dir\python.exe") { throw "files left behind" }

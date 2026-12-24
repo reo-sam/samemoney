@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.2.0
+## 0.2.1
 
 - What it is made of is now a ring, by asset class, holding, person or basket. Point at a slice or tap it for its share.
 - New chart: where the gain came from, holding by holding.
+- On Windows, opening it from the Start menu shows no black window any more. The page has a Quit button, and the app stops by itself five minutes after its page is closed.
 - Value over time shows how far ahead or behind the index you were on any date. The other charts are redrawn too.
 
 ## 0.1.0

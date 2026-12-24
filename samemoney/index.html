@@ -39,8 +39,8 @@ svg text{fill:var(--dim);font-size:12px}@media(max-width:480px){td,th{padding-le
 #busy{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--sel);color:var(--selink);padding:8px 16px;border-radius:20px;display:none;z-index:9}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 </style></head><body>
-<header><h1>SameMoney</h1><button id="eye" aria-pressed="false">Hide amounts</button><button id="ref">Refresh prices</button></header>
-<nav id="nav" aria-label="Screens"></nav><main id="app"><p class="dim">Loading…</p></main>
+<header><h1>SameMoney</h1><button id="eye" aria-pressed="false">Hide amounts</button><button id="ref">Refresh prices</button><button id="quit" hidden>Quit</button></header>
+<nav id="nav" aria-label="Screens"></nav><main id="app"><p class="dim">Reading your portfolio…</p></main>
 <div id="busy" role="status"></div><div id="say" class="sr" aria-live="polite"></div>
 <script nonce="__NONCE__">
 'use strict';
@@ -55,7 +55,7 @@ const M='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const day=s=>s?`${+s.slice(8,10)} ${M[+s.slice(5,7)-1]} ${s.slice(0,4)}`:'–',mon=s=>M[+s.slice(5,7)-1]+' '+s.slice(2,4);
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const busy=t=>{const b=$('#busy');b.textContent=t||'';b.style.display=t?'block':'none'};
-async function api(path,opt={}){const r=await fetch('/api/'+path,opt);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.error||'The app did not answer. Is its window still open?');return j}
+async function api(path,opt={}){let r;try{r=await fetch('/api/'+path,opt)}catch(e){throw Error(S&&S.hidden?'SameMoney is not running. Open it again from the Start menu.':'The app did not answer. Is its window still open?')}let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.error||'The app did not answer. Is its window still open?');return j}
 async function post(name,data,msg){busy(msg||'Working…');try{const r=await api(name,{method:'POST',headers:{'X-MF':'1','Content-Type':'application/json'},body:JSON.stringify(data||{})});if(r.state)S=r.state;if(r.state)await loadView();return r}finally{busy()}}
 async function loadView(){if(!S.scopes.some(s=>s.id===scope))scope='all';V=S.scopes.length?await api('view?scope='+encodeURIComponent(scope)):null}
 const tell=(level,text)=>{flash.push({level,text});$('#say').textContent=text};
@@ -251,6 +251,8 @@ function wireHelp(){$$('.man a[href^="#"]').forEach(a=>a.onclick=e=>{e.preventDe
 
 $('#eye').onclick=()=>{hide=!hide;try{localStorage.setItem('mfhide',hide?'1':'0')}catch(e){}draw()};
 $('#ref').onclick=()=>{flash=[];act(async()=>{const r=await post('refresh',{},'Fetching AMFI and NSE prices…');const bad=r.notes.filter(n=>/FAILED/.test(n));bad.length?bad.forEach(n=>tell('bad',n)):tell('good','Prices updated.')})};
+/* without a window: an open tab keeps the app running, and Quit stops it */
+let alive=null;$('#quit').onclick=async()=>{try{await api('quit',{method:'POST',headers:{'X-MF':'1'},body:'{}'});if(alive)alive.close();document.body.innerHTML='<main><div class="card" style="margin-top:24px"><h2>SameMoney is closed</h2><p style="margin:0">You can close this tab. To use it again, open SameMoney from the Start menu.</p></div></main>'}catch(e){flash=[];tell('bad',e.message);draw()}};
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(S&&tab==='home'&&V&&V.scope)draw()},200)});
-(async()=>{try{S=await api('state');await loadView();if(!S.portfolios.length)tab='add';draw()}catch(e){$('#app').innerHTML=`<div class="note bad">${esc(e.message)}</div>`}})();
+(async()=>{try{S=await api('state');if(S.hidden){$('#quit').hidden=false;alive=new EventSource('/api/open')}await loadView();if(!S.portfolios.length)tab='add';draw()}catch(e){$('#app').innerHTML=`<div class="note bad">${esc(e.message)}</div>`}})();
 </script></body></html>
