@@ -104,3 +104,7 @@ def build(D, app):
     (D / "history.csv").unlink(missing_ok=True)
     mp.write_csv(D / "other_assets.csv", [{"name": "Fixed deposit (sample)", "portfolio": "Asha Example", "basket": "1", "asset_class": "FD",
                                            "value": 300000, "as_of": end.isoformat(), "note": "invented"}], mp.OTHER_FIELDS)
+    app.save_goals(D, {"goals": [{"id": "g1", "name": "Retirement", "target": 30000000.0, "year": end.year + 18},
+                                 {"id": "g2", "name": "House", "target": 4000000.0, "year": end.year + 4}],
+                       "of": {f"ASHA|{FUNDS[0][1]}": "g1", f"ASHA|{FUNDS[1][1]}": "g1", f"RAVI|{FUNDS[2][1]}": "g2",
+                              "other|Asha Example|Fixed deposit (sample)": "g2"}})

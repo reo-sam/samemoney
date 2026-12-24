@@ -7,7 +7,7 @@ SameMoney puts your Indian mutual funds and shares on one page, from the stateme
 This is a pre-release. Compare its figures with your own statements before relying on them.
 
 <p>
-  <img src="docs/screenshots/overview.png" width="560" alt="Overview: total, comparison with the index, value over time, and what it is made of">
+  <img src="docs/screenshots/overview.png" width="560" alt="Overview: total, comparison with the index, value over time, what it is made of, and goals">
   <img src="docs/screenshots/phone.png" width="200" alt="On a phone: what the money is in, holding by holding">
 </p>
 
@@ -20,6 +20,7 @@ This is a pre-release. Compare its figures with your own statements before relyi
 - **Splits, bonuses and dividends:** it lists which NSE files are missing and where to get them, then works out the rest for you to confirm.
 - **Nifty 50, Nifty 500 or any other NSE index:** your real cash flows, put into the Total Returns Index on the same days.
 - **Several PANs:** a view for each person and a total.
+- **Goals:** say what your holdings are for, such as retirement or a house, and see how far along each goal is.
 - **By hand:** trades, FDs, PPF, gold, prices.
 - **An Excel workbook** with every transaction and the cash flows behind every XIRR.
 

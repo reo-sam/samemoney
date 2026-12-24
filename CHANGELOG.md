@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Goals: name what your money is for, tick the holdings in it, and see how far along it is and how fast it must grow.
+
 ## 0.3.1
 
 - Themes: Light, Paper, Dark, Midnight, or Automatic.

@@ -80,8 +80,8 @@ Every portfolio belongs to a person. Give the same person name to a CAS and a br
 
 - **Overview:** the total, the comparison with the index, and the charts:
   value over time (point at it, or tap, to see how far ahead or behind you were that month);
-  what it is made of, as a ring by asset class, holding, person or basket (tap a slice for its share);
-  each holding against the index; where the gain came from; and money in and out by financial year.
+  what it is made of, as a ring by asset class, holding, person, goal or basket (tap a slice for its share);
+  your goals; each holding against the index; where the gain came from; and money in and out by financial year.
 - **Holdings:** units, price, gain and XIRR for each. You can set a short name, asset class and basket, and download everything as an Excel workbook.
 - **Add data:** files, typed-in entries, and what is already in. Any broker file can be removed again.
 - **Actions:** what to download from NSE, and what to confirm.
@@ -90,6 +90,18 @@ Every portfolio belongs to a person. Give the same person name to a CAS and a br
 **Theme**, at the top, changes the colours: Light, Paper, Dark, Midnight, or Automatic, which follows your computer. Each browser remembers its own choice.
 
 "Hide amounts" blanks every rupee figure, for when someone is looking over your shoulder.
+
+### Goals
+
+A goal is what some of your money is for, such as retirement or a house. On the Overview, press **Add a goal**, give it a name, and tick the holdings that belong to it.
+
+- A goal can have many holdings, but each holding belongs to one goal. Ticking a holding that is in another goal moves it.
+- The same fund held by two people counts as two holdings, so each can serve a different goal.
+- The target and the year are optional. Think of the target in the money of that year: prices will be higher by then.
+- With a target and a year, you see how fast the goal must grow to get there **if you add nothing more**. This is arithmetic from today's value to the end of that year, not a forecast, and not advice.
+- The XIRR of a goal, and the index beside it, cover the funds and shares in it. FDs and other things typed in by hand count in its value only.
+
+Goals always count everyone's holdings, also while you look at one person. They are not in the Excel workbook. The ring on the Overview can also be split by goal.
 
 ### Baskets
 

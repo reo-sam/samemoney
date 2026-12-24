@@ -263,6 +263,39 @@ class App(unittest.TestCase):
         self.assertEqual((v["value"], v["gain"], self.good("state")["checks"]), (0, 1000, []))
         self.good("workbook", raw=True)
 
+    def test_goals(self):
+        self.add_cas()
+        self.good("add_other", {"name": "PPF", "value": "500000", "basket": "3", "cls": "Debt", "as_of": "2025-12-01", "person": "Asha Example"})
+        items = {x["name"]: x for x in self.view()["goals"]["items"]}
+        flexi, ppf = next(x for n, x in items.items() if "Flexi" in n), items["PPF"]
+        year = dt.date.today().year + 10
+        self.good("set_goal", {"name": " Retire ment ", "target": "₹3,00,00,000", "year": str(year), "items": [flexi["id"], ppf["id"]]})
+        g = self.view()["goals"]["list"][0]
+        self.assertEqual((g["name"], g["target"], g["year"], g["count"]), ("Retire ment", 30000000, year, 2))
+        self.assertAlmostEqual(g["value"], flexi["value"] + 500000, delta=0.1)
+        self.assertAlmostEqual(g["worth"], flexi["value"], delta=0.1)  # a typed-in value has no cash flows, so it is not in the XIRR
+        years = (dt.date(year, 12, 31) - dt.date.today()).days / 365.25
+        self.assertAlmostEqual(g["value"] * (1 + g["need"]) ** years, 30000000, delta=1)
+        fund = next(h for h in self.view()["holdings"] if "Flexi" in h["name"])
+        self.assertAlmostEqual(g["xirr"], fund["xirr"], places=6)
+        # one goal per holding: ticking it elsewhere moves it
+        self.good("set_goal", {"name": "House", "items": [flexi["id"]]})
+        self.assertEqual([(x["name"], x["count"], x["need"]) for x in self.view()["goals"]["list"]][1], ("House", 1, None))
+        self.assertEqual(self.view()["goals"]["list"][0]["count"], 1)
+        ravi = self.view("person:Ravi Example")["goals"]
+        self.assertEqual([g["mine"] for g in ravi["list"]], [False, False])
+        self.assertAlmostEqual(ravi["list"][1]["value"], flexi["value"], delta=0.1)
+        for bad in ({"name": ""}, {"name": "house"}, {"name": "X", "target": "lots"}, {"name": "X", "target": "-5"}, {"name": "X", "year": "1999"},
+                    {"name": "X", "year": "soon"}, {"name": "X", "items": ["ASHA|nothing"]}, {"name": "X", "id": "gone"}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.call("set_goal", bad)[0], 400)
+        self.assertEqual(len(self.view()["goals"]["list"]), 2)
+        self.good("remove_portfolio", {"portfolio": "ASHA"})
+        self.assertEqual([x["count"] for x in self.view()["goals"]["list"]], [1, 0])
+        self.good("drop_goal", {"id": g["id"]})
+        self.assertEqual([x["name"] for x in self.view()["goals"]["list"]], ["House"])
+        self.assertFalse(any(x["goal"] for x in self.view()["goals"]["items"]))
+
     # ---- without a window, as from the Windows Start menu ----
     def start_hidden(self, idle):
         self.stop()

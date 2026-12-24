@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -53,16 +53,18 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: windows-installer
-      - name: Install over 0.1.0, test, remove
+      - name: Install over older versions, test, remove
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $msi = (Get-ChildItem *.msi).FullName
-          gh release download v0.1.0 --pattern '*.msi' --dir old
-          $old = (Get-ChildItem old\*.msi).FullName
-          $p = Start-Process msiexec -ArgumentList '/i', "`"$old`"", '/qn' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "0.1.0 did not install" }
+          foreach ($tag in 'v0.1.0', 'v0.3.1') {
+            gh release download $tag --pattern '*.msi' --dir "old-$tag"
+            $old = (Get-ChildItem "old-$tag\*.msi").FullName
+            $p = Start-Process msiexec -ArgumentList '/i', "`"$old`"", '/qn' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$tag did not install" }
+          }
           $dir = "$env:LOCALAPPDATA\Programs\SameMoney"
           $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'install.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 80; exit 1 }

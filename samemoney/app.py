@@ -13,6 +13,7 @@ page and the workbook cannot disagree. What this file adds to the data folder:
     broker_csv/<P>/*.csv      each imported tradebook, normalised; removable from the page
     broker_csv/<P>/manual.csv trades typed in by hand
     app_people.json           which portfolios belong to which person
+    app_goals.json            your goals and the holdings in each
     app_settings.json         this page's key, and actions you said don't apply
     benchmark/<INDEX>/*.csv   a second index (the workbook uses the files directly in benchmark/)
     nav_history/<code>.csv    past NAVs, only after "Fetch past NAVs"
@@ -412,6 +413,18 @@ def set_person(D: Path, p: str, person: str, pan: str = ""):
     (D / "app_people.json").write_text(json.dumps(allp, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
+# ==================================================================== goals ====
+def load_goals(D: Path) -> dict:
+    """{"goals": [{"id", "name", "target", "year"}], "of": {holding: goal id}}. A holding is "<portfolio>|<group>", or
+    "other|<whose>|<name>" for a typed-in asset, so the same fund held by two people can serve two goals."""
+    f = D / "app_goals.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"goals": [], "of": {}}
+
+
+def save_goals(D: Path, g: dict):
+    (D / "app_goals.json").write_text(json.dumps(g, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
 # ============================================================= corporate actions ====
 def split_bonus(purpose: str) -> list[tuple[str, float, str]]:
     """[(kind, shares after / shares before, words)] from an NSE purpose text."""
@@ -609,6 +622,50 @@ class Book:
                         "pan": next((pan[p] for p in mine if pan.get(p)), "")})
         return out
 
+    def goals(self, sc: dict, series: dict) -> dict:
+        """Goals always count everyone's holdings; "mine" marks what belongs to the person being looked at."""
+        saved, items, flows = load_goals(self.D), [], {}
+        for r in self.r["results"]:
+            groups = {}
+            for h in r["rows"]:
+                if h["open"] and h["value"] > 0:
+                    g = groups.setdefault(h["group"], {"name": "", "value": 0.0, "main": -1.0})
+                    g["value"] += h["value"]
+                    if h["value"] > g["main"]:
+                        g.update(main=h["value"], name="Cash at broker" if mp.is_cash(h["isin"]) else h["short_name"] or h["scheme"])
+            for k, g in groups.items():
+                i = f"{r['portfolio']}|{k}"
+                items.append({"id": i, "name": g["name"], "who": person_of(self.D, r["portfolio"]), "port": r["portfolio"],
+                              "value": round(g["value"], 2), "mine": r["portfolio"] in sc["ports"]})
+                flows[i] = (r["flows_by_group"].get(k, []), r["group_end"].get(k, r["end"]))
+        ports = {r["portfolio"] for r in self.r["results"]}
+        for o in self.r["others"]:
+            p = o["portfolio"]
+            items.append({"id": f"other|{p}|{o['name']}", "name": o["name"], "who": person_of(self.D, p) if p in ports else p, "port": "",
+                          "value": o["value"], "mine": sc["id"] == "all" or p in sc["ports"] or p == sc["label"]})
+        items.sort(key=lambda x: (-x["value"], x["name"]))
+        out = []
+        for g in saved["goals"]:
+            mine = [x for x in items if saved["of"].get(x["id"]) == g["id"]]
+            value = sum(x["value"] for x in mine)
+            fl = sorted(f for x in mine for f in flows.get(x["id"], ([],))[0])
+            tracked = [x for x in mine if flows.get(x["id"], ([],))[0]]
+            worth, end = sum(x["value"] for x in tracked), max((flows[x["id"]][1] for x in tracked), default=None)
+            years = (dt.date(g["year"], 12, 31) - dt.date.today()).days / 365.25 if g["year"] else None
+            need = (g["target"] / value) ** (1 / years) - 1 if g["target"] and years and years > 0 and 0 < value < g["target"] else None
+            bench = {}
+            for n, s in series.items():
+                b = mp.pme(fl, end, s) if fl else None
+                if b:
+                    bench[n] = {"value": round(b[0], 2), "xirr": b[1]}
+            out.append({**g, "value": round(value, 2), "count": len(mine), "mine": any(x["mine"] for x in mine), "need": need,
+                        "over": years is not None and years <= 0, "worth": round(worth, 2),
+                        "xirr": mp.xirr1y(fl + [(end, worth)]) if fl else None, "bench": bench})
+        known = {g["id"] for g in saved["goals"]}
+        for x in items:
+            x["goal"] = saved["of"].get(x["id"], "") if saved["of"].get(x["id"]) in known else ""
+        return {"list": out, "items": items}
+
     def view(self, scope: str) -> dict:
         if not self.r:
             return {}
@@ -706,6 +763,7 @@ class Book:
                 "first": flows[0][0].isoformat() if flows else "", "holdings": holdings, "bench": benches,
                 "baskets": {k: round(v, 2) for k, v in sorted(baskets.items())},
                 "classes": {k: round(v, 2) for k, v in sorted(classes.items(), key=lambda x: -x[1])},
+                "goals": self.goals(sc, series),
                 "persons": {k: round(v, 2) for k, v in persons.items()},
                 "fy": [[k, round(v[0]), round(v[1])] for k, v in sorted(fy.items())],
                 "curve": self.curve(res, series), "history": self.history(sc)}
@@ -1160,6 +1218,9 @@ class Api:
             f.unlink()
         with contextlib.suppress(OSError):
             book_dir(self.D, p).rmdir()
+        g = load_goals(self.D)
+        if any(k.startswith(p + "|") for k in g["of"]):
+            save_goals(self.D, {**g, "of": {k: v for k, v in g["of"].items() if not k.startswith(p + "|")}})
         who = people(self.D)
         if who.pop(p, None):
             (self.D / "app_people.json").write_text(json.dumps(who, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -1176,6 +1237,46 @@ class Api:
         fmap[q["id"]].update(short_name=re.sub(r"\s+", " ", q.get("name") or "").strip()[:60], asset_class=q["cls"], basket=q["basket"])
         mp.write_csv(self.D / "fund_map.csv", list(fmap.values()), mp.FUND_MAP_FIELDS)
         return self.changed()
+
+    # ---- goals ---
+    def set_goal(self, q):
+        """Add or change a goal. `items` is the full list of its holdings; one that was in another goal moves here."""
+        saved = load_goals(self.D)
+        name = re.sub(r"\s+", " ", str(q.get("name") or "")).strip()[:40]
+        target, year = num(q.get("target")), num(q.get("year"))
+        this = dt.date.today().year
+        if not name:
+            raise UserError("Give the goal a name.")
+        if any(g["name"].lower() == name.lower() and g["id"] != q.get("id") for g in saved["goals"]):
+            raise UserError(f"There is already a goal called {name}.")
+        if str(q.get("target") or "").strip() and not (target and target > 0):
+            raise UserError("The target must be an amount in rupees, such as 3,00,00,000. Leave it empty if you don't have one.")
+        if str(q.get("year") or "").strip() and not (year and year == int(year) and this <= year <= this + 80):
+            raise UserError(f"The year must be from {this} to {this + 80}. Leave it empty if you don't have one.")
+        if q.get("id"):
+            goal = next((g for g in saved["goals"] if g["id"] == q["id"]), None)
+            if not goal:
+                raise UserError("That goal is no longer there.")
+        else:
+            goal = {"id": secrets.token_hex(4)}
+            saved["goals"].append(goal)
+        goal.update(name=name, target=target, year=int(year) if year else None)
+        there = {x["id"] for x in self.b.goals({"id": "all", "ports": [], "label": ""}, {})["items"]} if self.b.r else set()
+        chosen = [str(x) for x in q.get("items") or []]
+        if not set(chosen) <= there:
+            raise UserError("One of those holdings is no longer there. Open the goal again.")
+        # a fund that is sold for now keeps its goal, so it returns there if it is bought again
+        saved["of"] = {k: v for k, v in saved["of"].items() if not (v == goal["id"] and k in there)} | {k: goal["id"] for k in chosen}
+        backup(self.D)
+        save_goals(self.D, saved)
+        return {"ok": True, "state": self.b.state()}
+
+    def drop_goal(self, q):
+        saved = load_goals(self.D)
+        backup(self.D)
+        save_goals(self.D, {"goals": [g for g in saved["goals"] if g["id"] != q["id"]],
+                            "of": {k: v for k, v in saved["of"].items() if v != q["id"]}})
+        return {"ok": True, "state": self.b.state()}
 
     # ---- typed in ------------------------------------------------------------------
     def add_manual(self, q):
@@ -1345,7 +1446,7 @@ def write_nav_history(path: Path, data: dict):
         csv.writer(fh).writerows(sorted(rows.items()))
 
 
-ACTIONS = {"remove_portfolio", "set_fund", "remap", "import_trades", "drop_file", "open_cas", "import_cas", "import_ibkr", "name_index", "add_manual",
+ACTIONS = {"set_goal", "drop_goal", "remove_portfolio", "set_fund", "remap", "import_trades", "drop_file", "open_cas", "import_cas", "import_ibkr", "name_index", "add_manual",
            "drop_manual", "add_other", "drop_other", "set_price", "move_person", "accept_action", "ignore_action",
            "add_adjustment", "refresh", "past_navs"}
 
@@ -1422,6 +1523,10 @@ class Server(ThreadingHTTPServer):
         half a minute on a Mac."""
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exception(), ConnectionError):  # a tab closed while its answer was on the way
+            super().handle_error(request, client_address)
 
 
 class Tabs:
