@@ -53,15 +53,24 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: windows-installer
-      - name: Install, test, remove
+      - name: Install over 0.1.0, test, remove
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $msi = (Get-ChildItem *.msi).FullName
+          gh release download v0.1.0 --pattern '*.msi' --dir old
+          $old = (Get-ChildItem old\*.msi).FullName
+          $p = Start-Process msiexec -ArgumentList '/i', "`"$old`"", '/qn' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "0.1.0 did not install" }
           $dir = "$env:LOCALAPPDATA\Programs\SameMoney"
           $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'install.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 80; exit 1 }
           if (-not (Test-Path "$dir\python.exe")) { throw "not installed for the current user" }
           if (-not (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "SameMoney*.lnk")) { throw "no Start menu entry" }
+          $entries = @(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'SameMoney')
+          if ($entries.Count -ne 1) { throw "expected one SameMoney in Settings, found $($entries.Count)" }
+          if ("SameMoney $($entries[0].DisplayVersion)" -ne (& "$dir\python.exe" -m samemoney --version)) { throw "the old version is still there" }
           python -m pip install uv
           $env:SAMEMONEY_PYTHON = "$dir\python.exe"
           uv run --frozen python -m unittest discover -s tests -v

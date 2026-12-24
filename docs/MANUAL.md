@@ -78,7 +78,10 @@ Every portfolio belongs to a person. Give the same person name to a CAS and a br
 
 ## The screens
 
-- **Overview:** the total, the comparison with the index, value over time, each holding against the index, what it is made of, and money in and out by financial year.
+- **Overview:** the total, the comparison with the index, and the charts:
+  value over time (point at it, or tap, to see how far ahead or behind you were that month);
+  what it is made of, as a ring by asset class, holding, person or basket (tap a slice for its share);
+  each holding against the index; where the gain came from; and money in and out by financial year.
 - **Holdings:** units, price, gain and XIRR for each. You can set a short name, asset class and basket, and download everything as an Excel workbook.
 - **Add data:** files, typed-in entries, and what is already in. Any broker file can be removed again.
 - **Actions:** what to download from NSE, and what to confirm.

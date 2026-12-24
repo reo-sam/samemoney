@@ -128,6 +128,8 @@ class App(unittest.TestCase):
         v = self.view()
         self.assertAlmostEqual(v["value"], sum(value.values()), delta=1)
         self.assertAlmostEqual(sum(v["classes"].values()), v["value"], delta=1)
+        self.assertAlmostEqual(v["persons"]["Asha Example"], value["AAAPA1111A"], delta=1)
+        self.assertAlmostEqual(sum(v["persons"].values()), v["value"], delta=1)
         stored = [f.read_bytes() for f in self.dir.rglob("*") if f.is_file()]
         for secret in (b"AAAPA1111A", b"BBBPB2222B", invented.PASSWORD.encode()):
             self.assertFalse(any(secret in b for b in stored), "a PAN or the password was stored")
@@ -220,6 +222,7 @@ class App(unittest.TestCase):
         self.assertEqual((h["value"], h["invested"]), (40000, 22025))
         self.good("add_other", {"name": "PPF", "value": "5,00,000", "basket": "3", "cls": "Debt", "as_of": "2025-12-01", "person": "Asha Example"})
         self.assertEqual(self.view("person:Asha Example")["other_value"], 500000)
+        self.assertEqual(self.view()["persons"], {"Asha Example": 500000, "Ravi Example": 40000})
         v = self.view()
         self.assertEqual((v["value"], v["other_value"]), (40000, 500000))
         r = self.good("add_manual", {**t, "side": "sell", "qty": "150", "date": "2023-01-10"})

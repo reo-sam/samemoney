@@ -7,8 +7,8 @@ SameMoney puts your Indian mutual funds and shares on one page, from the stateme
 This is a pre-release. Compare its figures with your own statements before relying on them.
 
 <p>
-  <img src="docs/screenshots/overview.png" width="560" alt="Overview: total, comparison with the index, and value over time">
-  <img src="docs/screenshots/phone.png" width="200" alt="The same page on a phone">
+  <img src="docs/screenshots/overview.png" width="560" alt="Overview: total, comparison with the index, value over time, and what it is made of">
+  <img src="docs/screenshots/phone.png" width="200" alt="On a phone: what the money is in, holding by holding">
 </p>
 
 *Every person, fund and figure in the pictures is invented.*

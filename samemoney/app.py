@@ -690,6 +690,12 @@ class Book:
                 if cf and ext:
                     y, m = int(t["date"][:4]), int(t["date"][5:7])
                     fy.setdefault(y + 1 if m >= 4 else y, [0.0, 0.0])[0 if cf < 0 else 1] += abs(cf)
+        persons = defaultdict(float)
+        for r in res:
+            persons[person_of(self.D, r["portfolio"])] += r["value"]
+        for o in others:
+            p = o["portfolio"]
+            persons[(person_of(self.D, p) if p in sc["ports"] else p) or "Nobody in particular"] += o["value"]
         inv, wd = sum(r["invested"] for r in res), sum(r["withdrawn"] for r in res)
         return {"scope": sc["id"], "label": sc["label"], "end": end.isoformat(), "value": round(value, 2),
                 "other_value": round(sum(o["value"] for o in others), 2), "others": others,
@@ -699,6 +705,7 @@ class Book:
                 "first": flows[0][0].isoformat() if flows else "", "holdings": holdings, "bench": benches,
                 "baskets": {k: round(v, 2) for k, v in sorted(baskets.items())},
                 "classes": {k: round(v, 2) for k, v in sorted(classes.items(), key=lambda x: -x[1])},
+                "persons": {k: round(v, 2) for k, v in persons.items()},
                 "fy": [[k, round(v[0]), round(v[1])] for k, v in sorted(fy.items())],
                 "curve": self.curve(res, series), "history": self.history(sc)}
 
