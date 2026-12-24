@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Two copies with different data folders can be open in one browser. Before, opening the second locked the first one out.
+
 ## 0.4.0
 
 - Goals: name what your money is for, tick the holdings in it, and see how far along it is and how fast it must grow.

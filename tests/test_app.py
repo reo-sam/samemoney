@@ -43,6 +43,11 @@ def xirr(flows):
     return lo
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def http_error_302(self, req, fp, code, msg, headers):
+        return fp
+
+
 class App(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -75,7 +80,7 @@ class App(unittest.TestCase):
             self.proc = None
 
     def call(self, path, data=None, name=None, headers=(), cookie=True, raw=False):
-        h = {"Cookie": "mfkey=" + self.key} if cookie else {}
+        h = {"Cookie": f"samemoney_{self.port}={self.key}"} if cookie else {}
         if data is not None:
             h["X-MF"] = "1"
         if name:
@@ -323,7 +328,7 @@ class App(unittest.TestCase):
 
     def test_hidden_stops_after_its_tab_is_closed(self):
         self.start_hidden(3)
-        tab = urllib.request.urlopen(urllib.request.Request(self.url + "/api/open", headers={"Cookie": "mfkey=" + self.key}), timeout=30)
+        tab = urllib.request.urlopen(urllib.request.Request(self.url + "/api/open", headers={"Cookie": f"samemoney_{self.port}={self.key}"}), timeout=30)
         time.sleep(7)
         self.assertIsNone(self.proc.poll(), "it stopped although its tab was open")
         tab.close()
@@ -337,6 +342,16 @@ class App(unittest.TestCase):
         self.assertEqual(self.call("refresh", {}, headers={"Origin": "https://evil.example"})[0], 403)
         self.assertEqual(self.call("refresh", {}, headers={"X-MF": "0"})[0], 403)
         self.assertEqual(self.call("__init__", {})[0], 404)
+
+    def test_two_copies_in_one_browser(self):
+        """Browsers send the cookies of every port on this computer to each of them."""
+        with urllib.request.build_opener(NoRedirect).open(f"{self.url}/?key={self.key}") as r:
+            self.assertTrue(r.headers["Set-Cookie"].startswith(f"samemoney_{self.port}={self.key};"))
+        mine, other = f"samemoney_{self.port}={self.key}", "samemoney_1=another-copy; mfkey=an-older-one"
+        self.assertEqual(self.call("state", headers={"Cookie": f"{other}; {mine}"})[0], 200)
+        self.assertEqual(self.call("state", headers={"Cookie": other})[0], 401)
+        self.assertEqual(self.call("state", headers={"Cookie": f"samemoney_1={self.key}"})[0], 401)
+        self.assertEqual(self.call("state", headers={"Cookie": f"mfkey={self.key}"})[0], 200)  # a page opened with 0.4.0 or older
 
     def test_manual(self):
         page = self.good("manual")["html"]

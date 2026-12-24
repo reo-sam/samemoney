@@ -1560,7 +1560,7 @@ def tell(text: str):
 
 def already_running(port: int, key: str, data: Path) -> bool:
     try:
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/state", headers={"Cookie": f"mfkey={key}"})
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/state", headers={"Cookie": f"mfkey={key}; samemoney_{port}={key}"})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=20) as r:
             return json.load(r).get("data_dir") == str(data)
     except Exception:
@@ -1595,8 +1595,11 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def key_ok(self) -> bool:
-        m = re.search(r"mfkey=([\w-]+)", self.headers.get("Cookie") or "")
-        return bool(m) and secrets.compare_digest(m[1], self.key)
+        # Browsers share cookies between ports, so each running copy has a cookie name of its own; with one name for all, opening
+        # a second copy locked the first one out. "mfkey" is the name used up to 0.4.0.
+        names = f"samemoney_{self.server.server_port}|mfkey"
+        sent = re.findall(rf"(?:^|;\s*)(?:{names})=([\w-]+)", self.headers.get("Cookie") or "")
+        return any(secrets.compare_digest(x, self.key) for x in sent)
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
@@ -1604,7 +1607,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return
         if url.path == "/" and q.get("key") and secrets.compare_digest(q["key"], self.key):
-            return self.reply(302, b"", Location="/", Set_Cookie=f"mfkey={self.key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000")
+            return self.reply(302, b"", Location="/", Set_Cookie=f"samemoney_{self.server.server_port}={self.key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000")
         if not self.key_ok():
             return self.reply(401, "<!doctype html><meta name=viewport content='width=device-width'><p style='font:16px system-ui;margin:2rem'>"
                                    "Open the link printed in the app's window. It carries the key for this browser.", "text/html; charset=utf-8")

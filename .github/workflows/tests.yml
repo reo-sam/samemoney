@@ -102,7 +102,7 @@ jobs:
             try {
               $key = (Get-Content "$env:MF_DATA_DIR\app_settings.json" | ConvertFrom-Json).key
               $web = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-              $web.Cookies.Add((New-Object System.Net.Cookie('mfkey', $key, '/', '127.0.0.1')))
+              $web.Cookies.Add((New-Object System.Net.Cookie('samemoney_8770', $key, '/', '127.0.0.1')))
               $state = Invoke-RestMethod http://127.0.0.1:8770/api/state -WebSession $web; break
             } catch { }
           }
