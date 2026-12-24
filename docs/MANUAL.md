@@ -72,6 +72,18 @@ Broker files don't contain these. Open **Actions**: it lists each share and the 
 - **FD, PPF, gold or anything else:** its value today. Save it again under the same name to update it.
 - **A price,** under Actions, for a share that has no NSE closing price, such as one listed only on BSE.
 
+## Starting from scratch, separately
+
+To check an import against what you already have, you don't need to delete anything. At the bottom of **Add data**, under "Start from scratch, separately", give a name such as Check and press **Start an empty set**.
+
+- A separate set has a folder of its own, beside your usual one. Nothing you do in it changes your usual data.
+- A blue frame at the top of every screen says which separate set you are in, with a link back.
+- To compare, open the other one **in a new tab** and put the two side by side. Each tab stays with its own set.
+- SameMoney always starts with your usual data. The separate sets are on the list under Add data.
+- "Take off the list" deletes nothing. The folder stays where it was, and you can delete it yourself. To start again, just make another empty set.
+
+Refresh prices in both on the same day before you compare values. Agreement shows that the import went well, not that the figures are right: check the units against your CAS and your demat statement as well.
+
 ## More than one person
 
 Every portfolio belongs to a person. Give the same person name to a CAS and a broker file and they are added together. With two or more people, buttons at the top switch between each person and everyone. Change the name under Add data, "What is in".

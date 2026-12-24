@@ -45,6 +45,8 @@ table{width:100%;border-collapse:collapse;font-size:14.5px}th{font-weight:500;co
 svg text{fill:var(--dim);font-size:12px}@media(max-width:480px){td,th{padding-left:8px}table{font-size:13.5px}}.man h2{font-size:22px}.man h3{margin:26px 0 6px;font-size:18px}.man h4{margin:18px 0 4px}pre{overflow-x:auto;background:var(--bg);padding:12px;border-radius:8px;font-size:14px}table.text td,table.text th{text-align:left}ul,ol{margin:6px 0;padding-left:22px}li{margin:4px 0}details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--link)}
 #busy{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--sel);color:var(--selink);padding:8px 16px;border-radius:20px;display:none;z-index:9}
 #themes{max-width:1040px;margin:10px auto 0;padding:0 16px;display:flex;flex-wrap:wrap;gap:8px}#themes[hidden]{display:none}#themes button{display:flex;align-items:center;gap:8px;padding:8px 14px 8px 10px}#themes button[aria-pressed=true]{outline:2px solid var(--a);outline-offset:1px;font-weight:600}#themes i{width:26px;height:26px;border-radius:50%;border:1px solid var(--axis);flex:none}
+.own{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;align-items:center;background:var(--card);border:2px solid var(--a);border-radius:10px;padding:10px 14px;margin:0 0 12px}
+.set{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .goal{padding:14px 0;border-top:1px solid var(--line)}.goal:first-of-type{border-top:0}.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin:8px 0}.bar div{height:12px;border-radius:6px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600;padding:0}
 .tick{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:48px;padding:8px 0;border-top:1px solid var(--line)}.tick input{width:20px;height:20px;min-height:20px;margin:0}
@@ -57,7 +59,9 @@ svg text{fill:var(--dim);font-size:12px}@media(max-width:480px){td,th{padding-le
 <script nonce="__NONCE__">
 'use strict';
 let S=null,V=null,HLP='',edit='',cutBy='class',pin=null,goal='',tab='home',scope='all',hide=false,idx=0,eqOnly=true,range=0,flash=[],queue=[],mapOpen=false;
-try{hide=localStorage.getItem('mfhide')==='1';scope=localStorage.getItem('mfscope')||'all'}catch(e){}
+/* the separate set this tab was opened for; empty for the usual data */
+const SET=new URLSearchParams(location.search).get('set')||'';
+try{hide=localStorage.getItem('mfhide')==='1';scope=localStorage.getItem('mfscope'+SET)||'all'}catch(e){}
 const $=(q,r=document)=>r.querySelector(q),$$=(q,r=document)=>[...r.querySelectorAll(q)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const inr=(v,full)=>{if(v==null)return'–';if(hide)return'₹••••';const a=Math.abs(v),s=v<0?'−₹':'₹';if(full||a<1e5)return s+Math.round(a).toLocaleString('en-IN');return a<1e7?s+(a/1e5).toFixed(2)+' lakh':s+(a/1e7).toFixed(2)+' crore'};
@@ -67,7 +71,7 @@ const M='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const day=s=>s?`${+s.slice(8,10)} ${M[+s.slice(5,7)-1]} ${s.slice(0,4)}`:'–',mon=s=>M[+s.slice(5,7)-1]+' '+s.slice(2,4);
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const busy=t=>{const b=$('#busy');b.textContent=t||'';b.style.display=t?'block':'none'};
-async function api(path,opt={}){let r;try{r=await fetch('/api/'+path,opt)}catch(e){throw Error(S&&S.hidden?'SameMoney is not running. Open it again from the Start menu.':'The app did not answer. Is its window still open?')}let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.error||'The app did not answer. Is its window still open?');return j}
+async function api(path,opt={}){let r;if(SET)opt={...opt,headers:{...opt.headers,'X-Set':SET}};try{r=await fetch('/api/'+path,opt)}catch(e){throw Error(S&&S.hidden?'SameMoney is not running. Open it again from the Start menu.':'The app did not answer. Is its window still open?')}let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.error||'The app did not answer. Is its window still open?');return j}
 async function post(name,data,msg){busy(msg||'Working…');try{const r=await api(name,{method:'POST',headers:{'X-MF':'1','Content-Type':'application/json'},body:JSON.stringify(data||{})});if(r.state)S=r.state;if(r.state)await loadView();return r}finally{busy()}}
 async function loadView(){if(!S.scopes.some(s=>s.id===scope))scope='all';V=S.scopes.length?await api('view?scope='+encodeURIComponent(scope)):null}
 const tell=(level,text)=>{flash.push({level,text});$('#say').textContent=text};
@@ -81,11 +85,12 @@ function draw(){
  $('#eye').setAttribute('aria-pressed',hide);$('#eye').textContent=hide?'Show amounts':'Hide amounts';$('#ref').hidden=S.demo||!S.portfolios.length;
  const f=flash.map(x=>`<div class="note ${x.level}">${esc(x.text)}</div>`).join('');
  const demo=S.demo?'<div class="note warn">Demo. Every person, fund, share, price and index level here is invented.</div>':'';
- $('#app').innerHTML=demo+f+({home,hold,add,acts,check,help}[tab])();
+ const own=S.set?`<div class="own"><span>Separate set: <b>${esc(S.set_name)}</b>. Your usual data is not shown or changed here.</span><a href="/">Back to your usual data</a></div>`:'';document.title=(S.set?S.set_name+' · ':'')+'SameMoney';
+ $('#app').innerHTML=own+demo+f+({home,hold,add,acts,check,help}[tab])();
  ({home:wireHome,hold:wireHold,add:wireAdd,acts:wireActs,check:wireGo,help:wireHelp})[tab]();
 }
 const scopeBar=()=>S.scopes.length>2?`<div class="pick" role="group" aria-label="Whose portfolio">${S.scopes.map(s=>`<button data-s="${esc(s.id)}" aria-pressed="${s.id===scope}">${esc(s.label)}${s.pan?` <span class="sm">${esc(s.pan.slice(-6))}</span>`:''}</button>`).join('')}</div>`:'';
-function wireScope(){$$('[data-s]').forEach(b=>b.onclick=()=>act(async()=>{scope=b.dataset.s;pin=null;goal='';try{localStorage.setItem('mfscope',scope)}catch(e){}await loadView()}))}
+function wireScope(){$$('[data-s]').forEach(b=>b.onclick=()=>act(async()=>{scope=b.dataset.s;pin=null;goal='';try{localStorage.setItem('mfscope'+SET,scope)}catch(e){}await loadView()}))}
 const empty=()=>`<div class="card"><h2>Nothing imported yet</h2><p>Start with a detailed CAS from CAMS or KFintech, or a tradebook from your broker.</p><button class="main" data-go="add">Add data</button></div>`;
 
 /* ------------------------------------------------ overview */
@@ -198,7 +203,7 @@ function wireHome(){wireScope();wireGo();wireSplit();wireGoals();if($('#fy'))dra
 /* ------------------------------------------------ holdings */
 function hold(){if(!V||!V.scope)return empty();const one=h=>`<div class="h"><div>${esc(h.name)}</div><div><b>${h.open?inr(h.value):'sold'}</b></div><div class="dim sm">${h.cash?'Cash at broker':`${h.open?`${+h.units.toFixed(3)} ${h.id.startsWith('IBKR:')?'shares':'units'}${h.price?` at ₹${(+h.price).toLocaleString('en-IN',{maximumFractionDigits:2})}, ${day(h.price_date)}`:', no price'}`:`${day(h.first)} onwards`}`}${scope==='all'||S.portfolios.length>S.people.length?`<br>${h.ports.map(esc).join(', ')}`:''}</div><div class="sm">${h.cash?'':`${h.gain>=0?'+':''}${inr(h.gain)}<br><span class="dim">XIRR ${pct(h.xirr)}</span>`}</div>${h.cash||!h.open?'':edit===h.id?`<div style="grid-column:1/-1;text-align:left"><div class="f">${inp('en','Short name (optional)',h.short)}<label>Asset class<select id="ec">${['',...CL].map(c=>`<option value="${c}" ${c===h.cls?'selected':''}>${c||'Not set'}</option>`).join('')}</select></label><label>Basket<select id="eb"><option value="">Not set</option>${[1,2,3].map(b=>`<option value="${b}" ${String(b)===h.basket?'selected':''}>${b} · ${BN[b]}</option>`).join('')}</select></label></div><div class="row"><button class="main" id="es" data-k="${esc(h.key)}">Save</button><button id="ex">Cancel</button></div></div>`:`<div style="text-align:left"><button class="link sm" data-e="${esc(h.id)}">${esc(h.cls||'No class')}${h.basket?', basket '+h.basket:''}: change</button>${(n=>n.length?`<span class="dim sm"> · ${n.map(esc).join(', ')}</span>`:'')([...new Set(V.goals.items.filter(x=>x.goal&&h.ports.some(p=>x.id===p+'|'+h.id)).map(x=>V.goals.list.find(g=>g.id===x.goal).name))])}</div><div></div>`}</div>`;
  const o=V.holdings.filter(h=>h.open),c=V.holdings.filter(h=>!h.open);
- return scopeBar()+`<div class="card"><h2>Held today</h2><p class="dim sm">Gain includes what you have already taken out, and dividends.</p>${o.map(one).join('')||'<p>Nothing held.</p>'}</div>`+(V.others.length?`<div class="card"><h2>Other assets</h2>${V.others.map(x=>`<div class="h"><div>${esc(x.name)}</div><div><b>${inr(x.value)}</b></div><div class="dim sm">${esc(x.asset_class)}, as of ${day(x.as_of)}${x.portfolio?', '+esc(x.portfolio):''}</div><div></div></div>`).join('')}</div>`:'')+(c.length?`<div class="card"><details><summary>Sold completely (${c.length})</summary>${c.map(one).join('')}</details></div>`:'')+(S.workbook?`<p><a href="/api/workbook">Download the full Excel workbook</a></p>`:'')}
+ return scopeBar()+`<div class="card"><h2>Held today</h2><p class="dim sm">Gain includes what you have already taken out, and dividends.</p>${o.map(one).join('')||'<p>Nothing held.</p>'}</div>`+(V.others.length?`<div class="card"><h2>Other assets</h2>${V.others.map(x=>`<div class="h"><div>${esc(x.name)}</div><div><b>${inr(x.value)}</b></div><div class="dim sm">${esc(x.asset_class)}, as of ${day(x.as_of)}${x.portfolio?', '+esc(x.portfolio):''}</div><div></div></div>`).join('')}</div>`:'')+(c.length?`<div class="card"><details><summary>Sold completely (${c.length})</summary>${c.map(one).join('')}</details></div>`:'')+(S.workbook?`<p><a href="/api/workbook${S.set?'?set='+encodeURIComponent(S.set):''}">Download the full Excel workbook</a></p>`:'')}
 
 const CL=['Equity','Intl Equity','Hybrid','Debt','Arbitrage','Gold/Silver','Cash','FD'];
 function wireHold(){wireScope();wireGo();$$('[data-e]').forEach(b=>b.onclick=()=>{edit=b.dataset.e;draw();$('#en').focus()});if($('#ex'))$('#ex').onclick=()=>{edit='';draw()};
@@ -223,8 +228,18 @@ function add(){let h=plist();
  ${S.manual.length?`<details><summary>Typed-in trades (${S.manual.length})</summary>${S.manual.map(t=>`<div class="row sm" style="justify-content:space-between"><span>${day(t.date)}: ${t.side} ${t.qty} ${esc(t.symbol||t.name||t.isin)} at ₹${t.price}, ${esc(t.portfolio)}</span><button class="link" data-dm="${esc(t.portfolio)}" data-n="${t.i}" data-d="${t.date}">Remove</button></div>`).join('')}</details>`:''}</div>
  <div class="card"><h2>FD, PPF, gold or anything else</h2><p class="dim sm">Counts in the total and the baskets at the value you give. Enter it again under the same name to update it.</p><div class="f">${inp('on','Name','','placeholder="HDFC FD"')}${inp('ov','Value today','','inputmode="decimal"')}<label>Basket<select id="ob"><option value="1">1 · Cash-like</option><option value="2">2 · Short-term debt</option><option value="3">3 · Long-term</option></select></label><label>Class<select id="oc">${['FD','Debt','Cash','Gold/Silver','Equity','Hybrid'].map(c=>`<option>${c}</option>`).join('')}</select></label>${inp('od','As of',today(),'type="date"')}${inp('op','Person (blank: total only)','','list="pl"')}</div><button class="main" id="oadd">Save</button>
  ${S.others.length?`<div style="margin-top:8px">${S.others.map((o,i)=>`<div class="row sm" style="justify-content:space-between"><span>${esc(o.name)}: ${inr(o.value)}${o.portfolio?', '+esc(o.portfolio):''}</span><button class="link" data-do="${i}">Remove</button></div>`).join('')}</div>`:''}</div>
+${separate()}
  <p class="dim sm">Your files are in ${esc(S.data_dir)}. A copy is kept in app_backups before the first change each day.</p>`;
  return h}
+/* separate sets: each tab stays with the set it was opened for */
+function separate(){if(S.demo)return'';const all=[{id:'',name:'Your usual data',folder:S.home_dir},...S.sets];
+ return `<div class="card" id="sets"><h2>Start from scratch, separately</h2><p>A separate set starts empty, in a folder of its own. Use it to check an import against your usual data, or to keep someone else's money apart. Your usual data is not touched.</p>
+ ${S.sets.length?`<div style="margin-bottom:14px">${all.map(x=>`<div class="set"><div><b>${esc(x.name)}</b>${x.id===S.set?' <span class="dim sm">open here</span>':''}<div class="dim sm" style="overflow-wrap:anywhere">${esc(x.folder)}</div></div><div class="row">${x.id===S.set?'':`<a href="/${x.id?'?set='+x.id:''}">Open</a><a href="/${x.id?'?set='+x.id:''}" target="_blank">In a new tab</a>`}${x.id?`<button class="link" data-forget="${x.id}">Take off the list</button>`:''}</div></div>`).join('')}</div>`:''}
+ <div class="f">${inp('sn','Name of the new set','','maxlength="30" placeholder="Check"')}</div>${S.home_market?'<label class="sm" style="display:flex;gap:10px;min-height:44px;align-items:center"><input type="checkbox" id="sc" checked style="width:20px;min-height:20px;height:20px;flex:none"> Copy the Nifty and NSE files into it, so you need not download them again</label>':''}
+ <button class="main" id="snew">Start an empty set</button><div id="se" role="alert"></div></div>`}
+function wireSets(){if(!$('#sets'))return;const go=async f=>{try{await f()}catch(e){$('#se').innerHTML=`<div class="note bad" style="margin-top:12px">${esc(e.message)}</div>`}};
+ $('#snew').onclick=()=>go(async()=>{const r=await post('new_set',{name:$('#sn').value,copy:!!($('#sc')&&$('#sc').checked)});location.href='/?set='+r.set});
+ $$('[data-forget]').forEach(b=>b.onclick=()=>{const x=S.sets.find(y=>y.id===b.dataset.forget);if(confirm(`Take ${x.name} off this list? Nothing is deleted. Its files stay in ${x.folder}, and you can delete that folder yourself.`))go(async()=>{await post('forget_set',{id:x.id});if(x.id===S.set)location.href='/';else{S=await api('state');draw();$('#sets').scrollIntoView()}})})}
 const sugg=(who,tail='')=>{const base=(who||'ME').split(/\s+/)[0].toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,18-tail.length)||'ME';let n=base+tail,i=2;while(S.portfolios.some(p=>p.name===n))n=base.slice(0,16-tail.length)+tail+i++;return n};
 function pending(q){const skip=`<button id="skip">Leave this file out</button>`,left=queue.length>1?`<p class="dim sm">${queue.length-1} more file${queue.length>2?'s':''} after this one.</p>`:'';
  if(q.kind==='cas')return `<div class="card"><h2>${esc(q.name)}</h2><p>${q.locked?'This PDF is locked. Enter the password you chose when you asked for it.':'This PDF has no password.'}</p>${q.locked?`<div class="f">${inp('pw','PDF password','','type="password" autocomplete="off"')}</div><p class="dim sm">Used once to open the file. It is not saved.</p>`:''}<div class="row"><button class="main" id="go">Open</button>${skip}</div>${left}</div>`;
@@ -247,7 +262,7 @@ async function take(files){busy('Reading…');const ib={};
    else if(r.kind==='ibkr'){const k=r.account||'x';if(ib[k]){ib[k].tokens.push(r.token);ib[k].files.push(r.name)}else queue.push(ib[k]={...r,tokens:[r.token],files:[r.name]})}
    else queue.push(r)}catch(e){tell('bad',f.name+': '+e.message)}}
  busy();await loadView();draw()}
-function wireAdd(){wireGo();const v=id=>$('#'+id).value,q=queue[0];
+function wireAdd(){wireGo();wireSets();const v=id=>$('#'+id).value,q=queue[0];
  if(q){$('#skip').onclick=()=>{queue.shift();mapOpen=false;draw()};const go=$('#go');const done=(r,t)=>{queue.shift();mapOpen=false;tell('good',t)};
   const readmap=()=>({token:q.token,header:q.header,cols:Object.fromEntries($$('[data-c]').map(s=>[s.dataset.c,s.value]).filter(x=>x[1]!=='')),order:v('ord'),holds:v('hol')});
   if($('#again'))$('#again').onclick=()=>act(async()=>{const m=readmap();mapOpen=true;queue[0]=await post('remap',m)});
@@ -293,5 +308,5 @@ $('#ref').onclick=()=>{flash=[];act(async()=>{const r=await post('refresh',{},'F
 /* without a window: an open tab keeps the app running, and Quit stops it */
 let alive=null;$('#quit').onclick=async()=>{try{await api('quit',{method:'POST',headers:{'X-MF':'1'},body:'{}'});if(alive)alive.close();document.body.innerHTML='<main><div class="card" style="margin-top:24px"><h2>SameMoney is closed</h2><p style="margin:0">You can close this tab. To use it again, open SameMoney from the Start menu.</p></div></main>'}catch(e){flash=[];tell('bad',e.message);draw()}};
 let rz,rw=innerWidth;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(innerWidth===rw)return;rw=innerWidth;if(S&&!goal&&tab==='home'&&V&&V.scope)draw()},200)});
-(async()=>{try{S=await api('state');if(S.hidden){$('#quit').hidden=false;alive=new EventSource('/api/open')}await loadView();if(!S.portfolios.length)tab='add';draw()}catch(e){$('#app').innerHTML=`<div class="note bad">${esc(e.message)}</div>`}})();
+(async()=>{try{S=await api('state');if(S.hidden){$('#quit').hidden=false;alive=new EventSource('/api/open')}await loadView();if(!S.portfolios.length)tab='add';draw()}catch(e){$('#app').innerHTML=`<div class="note bad">${esc(e.message)}</div>${SET?'<p><a href="/">Open your usual data</a></p>':''}`}})();
 </script></body></html>

@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -300,6 +301,50 @@ class App(unittest.TestCase):
         self.good("drop_goal", {"id": g["id"]})
         self.assertEqual([x["name"] for x in self.view()["goals"]["list"]], ["House"])
         self.assertFalse(any(x["goal"] for x in self.view()["goals"]["items"]))
+
+    # ---- separate sets ----
+    def test_separate_set(self):
+        self.add_cas()
+        self.good("upload", invented.tri_csv("NIFTY 50", 1), "a.csv")
+        usual, files = self.view(), {f: f.read_bytes() for f in self.dir.glob("*.csv")}
+        i = self.good("new_set", {"name": " My  Check ", "copy": True})["set"]
+        own = {"X-Set": i}
+        s = self.good("state", headers=own)
+        folder = Path(s["data_dir"])
+        self.assertEqual((s["set_name"], s["portfolios"], folder.parent, folder.name),
+                         ("My Check", [], self.dir.resolve().parent if s["data_dir"].startswith(str(self.dir.resolve())) else self.dir.parent,
+                          self.dir.name + "-my-check"))
+        self.assertTrue(list((folder / "benchmark").rglob("*.csv")))
+        # what is imported in one never reaches the other, also when both are used in turn
+        r = self.good("upload", ZERODHA.encode(), "t.csv", headers=own)
+        self.assertEqual(self.call("import_trades", {"token": r["token"]})[0], 400)
+        self.good("import_trades", {k: r[k] for k in ("token", "header", "cols", "order", "holds", "broker")} | {"portfolio": "SHARES", "person": "X"},
+                  headers=own)
+        self.assertEqual([p["name"] for p in self.good("state")["portfolios"]], ["ASHA", "RAVI"])
+        self.assertEqual([p["name"] for p in self.good("state", headers=own)["portfolios"]], ["SHARES"])
+        self.assertEqual(self.view(), usual)
+        self.assertEqual({f: f.read_bytes() for f in self.dir.glob("*.csv")}, files)
+        self.assertNotEqual(self.good("workbook", raw=True), self.good("workbook?set=" + i, raw=True))
+        # names, unknown sets, and a second one with the same name later
+        self.assertEqual(self.call("new_set", {"name": "my check"})[0], 400)
+        self.assertEqual(self.call("new_set", {"name": " "})[0], 400)
+        self.assertEqual(self.call("state", headers={"X-Set": "../x"})[0], 404)
+        self.good("forget_set", {"id": i})
+        self.assertTrue((folder / "SHARES_transactions.csv").exists())
+        self.assertEqual(self.call("state", headers=own)[0], 404)
+        self.assertEqual(self.call("add_other", {"name": "X", "value": "1", "basket": "1", "as_of": "2025-01-01"}, headers=own)[0], 400)
+        j = self.good("new_set", {"name": "My Check", "copy": False})["set"]
+        s = self.good("state", headers={"X-Set": j})
+        self.assertEqual((Path(s["data_dir"]).name, s["portfolios"]), (self.dir.name + "-my-check-2", []))
+        self.assertFalse((Path(s["data_dir"]) / "benchmark").exists())
+        # the list survives a restart, and a deleted folder is explained
+        self.stop()
+        self.start()
+        self.assertEqual([x["name"] for x in self.good("state")["sets"]], ["My Check"])
+        shutil.rmtree(s["data_dir"])
+        code, e = self.call("state", headers={"X-Set": j})
+        self.assertEqual(code, 404)
+        self.assertIn("no longer there", e["error"])
 
     # ---- without a window, as from the Windows Start menu ----
     def start_hidden(self, idle):

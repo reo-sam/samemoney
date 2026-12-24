@@ -14,7 +14,7 @@ page and the workbook cannot disagree. What this file adds to the data folder:
     broker_csv/<P>/manual.csv trades typed in by hand
     app_people.json           which portfolios belong to which person
     app_goals.json            your goals and the holdings in each
-    app_settings.json         this page's key, and actions you said don't apply
+    app_settings.json         this page's key, actions you said don't apply, and the list of separate sets
     benchmark/<INDEX>/*.csv   a second index (the workbook uses the files directly in benchmark/)
     nav_history/<code>.csv    past NAVs, only after "Fetch past NAVs"
     app_backups/              daily copies of your CSV and JSON files, and portfolios you removed
@@ -32,6 +32,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socketserver
 import sys
 import threading
@@ -548,6 +549,70 @@ def save_settings(D: Path, **kw):
     (D / "app_settings.json").write_text(json.dumps(s, indent=1), encoding="utf-8")
 
 
+class Sets:
+    """Separate sets of data, each in a folder of its own beside the usual one. The page names its set in every request, so a tab
+    can only ever read and change the set it was opened for, and two sets can be open side by side."""
+
+    def __init__(self, home: Path, book: "Book"):
+        self.home, self.open = home, {"": Api(book)}
+        book.sets = self
+
+    def listed(self) -> list[dict]:
+        return settings(self.home).get("sets", [])
+
+    def api(self, i: str) -> "Api":
+        if i not in self.open:
+            one = next((x for x in self.listed() if x["id"] == i), None)
+            if not one:
+                raise UserError("That separate set is not on the list any more.")
+            if not Path(one["folder"]).is_dir():
+                raise UserError(f"The folder of {one['name']} is no longer there: {one['folder']}")
+            book = Book(Path(one["folder"]))
+            book.sets, book.set_id = self, i
+            book.run(offline=True)
+            self.open[i] = Api(book)
+        elif i and not any(x["id"] == i for x in self.listed()):
+            raise UserError("That separate set is not on the list any more.")
+        return self.open[i]
+
+    def describe(self, i: str) -> dict:
+        return {"set": i, "set_name": next((x["name"] for x in self.listed() if x["id"] == i), ""), "sets": self.listed(),
+                "home_dir": str(self.home), "home_market": bool(self.market())}
+
+    def market(self) -> list[Path]:
+        """Files that are the same for everyone: index levels, NSE corporate actions, past NAVs."""
+        return [f for pat in ("benchmark/**/*.csv", "corporate_actions/*.csv", "nav_history/*.csv") for f in self.home.glob(pat)]
+
+    def new(self, name: str, copy: bool) -> str:
+        name = re.sub(r"\s+", " ", name or "").strip()[:30]
+        if not name:
+            raise UserError("Give the new set a name, such as Check.")
+        if any(x["name"].lower() == name.lower() for x in self.listed()):
+            raise UserError(f"There is already a set called {name}. Pick another name.")
+        base, n = f"{self.home.name}-{slug(name)}", 1
+        while (folder := self.home.parent / (base if n == 1 else f"{base}-{n}")).exists():
+            n += 1
+        try:
+            folder.mkdir()
+            for f in self.market() if copy else []:
+                to = folder / f.relative_to(self.home)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, to)
+        except OSError as e:
+            raise UserError(f"The folder {folder} could not be made ({e.strerror}).") from None
+        i = secrets.token_hex(4)
+        save_settings(self.home, sets=[*self.listed(), {"id": i, "name": name, "folder": str(folder)}])
+        return i
+
+    def forget(self, i: str):
+        save_settings(self.home, sets=[x for x in self.listed() if x["id"] != i])
+        self.open.pop(i, None) if i else None
+
+
+def slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "set"
+
+
 def backup(D: Path):
     out = D / "app_backups" / f"{dt.date.today()}.zip"
     files = [f for pat in ("*.csv", "*.json", "broker_csv/*/*", "benchmark/**/*.csv", "corporate_actions/*.csv")
@@ -571,6 +636,7 @@ class Book:
     def __init__(self, data_dir: Path):
         self.D, self.r, self.log, self.error = data_dir, None, "", ""
         self.pending: dict = {}
+        self.sets, self.set_id = None, ""
 
     def run(self, offline=True):
         D, got = self.D, {}
@@ -919,7 +985,8 @@ class Book:
                 "actions": self.actions(), "manual": manual, "others": mp.load_other_assets(D) if D.exists() else [], "version": __version__, "hidden": Tabs.hidden,
                 "prices_at": settings(D).get("prices_at", ""), "data_dir": str(D),
                 "nav_history": len(list((D / "nav_history").glob("*.csv"))) if (D / "nav_history").is_dir() else 0,
-                "workbook": str(self.r["status"]["workbook"]) if self.r else "", "demo": DEMO}
+                "workbook": str(self.r["status"]["workbook"]) if self.r else "", "demo": DEMO,
+                **(self.sets.describe(self.set_id) if self.sets else {})}
 
 
 def short_positions(txs):
@@ -951,6 +1018,17 @@ class Api:
     def changed(self, **out):
         self.b.run(offline=True)
         return {"ok": True, **out, "state": self.b.state()}
+
+    # ---- separate sets -----------------------------------------------------------
+    def new_set(self, q):
+        if DEMO:
+            raise UserError("The demo has no separate sets.")
+        return {"ok": True, "set": self.b.sets.new(q.get("name"), bool(q.get("copy")))}
+
+    def forget_set(self, q):
+        """Only takes it off the list. The folder and everything in it stay."""
+        self.b.sets.forget(str(q["id"]))
+        return {"ok": True}
 
     # ---- files -------------------------------------------------------------------
     def upload(self, name: str, blob: bytes) -> dict:
@@ -1446,7 +1524,7 @@ def write_nav_history(path: Path, data: dict):
         csv.writer(fh).writerows(sorted(rows.items()))
 
 
-ACTIONS = {"set_goal", "drop_goal", "remove_portfolio", "set_fund", "remap", "import_trades", "drop_file", "open_cas", "import_cas", "import_ibkr", "name_index", "add_manual",
+ACTIONS = {"new_set", "forget_set", "set_goal", "drop_goal", "remove_portfolio", "set_fund", "remap", "import_trades", "drop_file", "open_cas", "import_cas", "import_ibkr", "name_index", "add_manual",
            "drop_manual", "add_other", "drop_other", "set_price", "move_person", "accept_action", "ignore_action",
            "add_adjustment", "refresh", "past_navs"}
 
@@ -1568,7 +1646,7 @@ def already_running(port: int, key: str, data: Path) -> bool:
 
 
 class Handler(BaseHTTPRequestHandler):
-    api: Api = None
+    sets: Sets = None
     key = ""
     hosts: set = set()
     server_version, sys_version = "samemoney", ""
@@ -1633,17 +1711,22 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 Tabs.change(-1)
         with LOCK:
-            if url.path == "/api/state":
-                return self.reply(200, self.api.b.state())
-            if url.path == "/api/view":
-                return self.reply(200, self.api.b.view(q.get("scope", "all")))
             if url.path == "/api/manual":
                 return self.reply(200, {"html": manual_html()})
-            if url.path == "/api/workbook" and self.api.b.r:
-                f = Path(self.api.b.r["status"]["workbook"])
+            try:
+                book = self.sets.api(self.headers.get("X-Set") or q.get("set", "")).b
+            except UserError as e:
+                return self.reply(404, {"error": str(e)})
+            if url.path == "/api/state":
+                return self.reply(200, book.state())
+            if url.path == "/api/view":
+                return self.reply(200, book.view(q.get("scope", "all")))
+            if url.path == "/api/workbook" and book.r:
+                f = Path(book.r["status"]["workbook"])
+                own = book.sets.describe(book.set_id)["set_name"]
                 if f.exists():
                     return self.reply(200, f.read_bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                      Content_Disposition=f'attachment; filename="{f.name}"')
+                                      Content_Disposition=f'attachment; filename="{slug(own) + "_" if own else ""}{f.name}"')
         self.reply(404, {"error": "Not found."})
 
     def do_POST(self):
@@ -1669,10 +1752,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             with LOCK:
+                api = self.sets.api(self.headers.get("X-Set") or "")
                 if name == "upload":
-                    out = self.api.upload(urllib.parse.unquote(self.headers.get("X-Name") or "file"), body)
+                    out = api.upload(urllib.parse.unquote(self.headers.get("X-Name") or "file"), body)
                 elif name in ACTIONS:
-                    out = getattr(self.api, name)(json.loads(body or b"{}"))
+                    out = getattr(api, name)(json.loads(body or b"{}"))
                 else:
                     return self.reply(404, {"error": "Not found."})
             self.reply(200, out)
@@ -1748,7 +1832,7 @@ def run(a):
     else:
         raise SystemExit(f"Ports {a.port} to {a.port + 9} are all in use.")
     book = Book(data)
-    Handler.api, Handler.key = Api(book), key
+    Handler.sets, Handler.key = Sets(data, book), key
     Handler.hosts = {f"127.0.0.1:{port}", f"localhost:{port}", *(h.lower() for h in a.allow_host)}
     with LOCK:  # the page opens at once and waits for its figures
         server = threading.Thread(target=httpd.serve_forever)

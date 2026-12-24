@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Start from scratch without losing anything: a separate, empty set of data in its own folder, from the bottom of Add data. It can be open beside your usual data in another tab.
+
 ## 0.4.1
 
 - Two copies with different data folders can be open in one browser. Before, opening the second locked the first one out.
