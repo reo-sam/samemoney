@@ -104,6 +104,19 @@ pause
     icon(out / "app.ico")
 
 
+def stop_running():
+    """packaging/stop_running.py as one argument for "pythonw.exe -c". In an MSI, [x] and {x} stand for properties, so braces go too."""
+    code = "\n".join(x for x in (ROOT / "packaging" / "stop_running.py").read_text(encoding="utf-8").splitlines()
+                     if x.strip() and not x.startswith("#"))
+    compile(code, "stop_running.py", "exec")
+    line = "exec(" + repr(code.replace("{}", "dict()")).replace("{", "\\x7b").replace("}", "\\x7d") + ")"
+    if line[5] == '"':  # repr chose double quotes because the code holds single ones
+        line = "exec('" + line[6:-2].replace("'", "\\x27") + "')"
+    if set('"[]{}%') & set(line) or eval(line[5:-1]) != code.replace("{}", "dict()"):
+        sys.exit("packaging/stop_running.py can't be put on a command line")
+    return line
+
+
 def wxs(folder, version):
     """One component per file. Ids come from the path, so they stay the same from one version to the next."""
     comps, n = [], 0
@@ -140,6 +153,13 @@ def wxs(folder, version):
     <!-- Copy every file, always. Windows otherwise skips files whose version hasn't changed, such as python.exe, just before it
          removes the older SameMoney together with them. -->
     <Property Id="REINSTALLMODE" Value="amus"/>
+    <!-- A running copy would keep its files in use. End it before Windows looks for that. Nothing happens if none is installed. -->
+    <CustomAction Id="FindPython" Property="INSTALLEDPYTHON" Value="[INSTALLDIR]pythonw.exe"/>
+    <CustomAction Id="StopRunning" Property="INSTALLEDPYTHON" ExeCommand={q('-B -c "' + stop_running() + '"')} Execute="immediate" Return="ignore"/>
+    <InstallExecuteSequence>
+      <Custom Action="FindPython" After="CostFinalize">WIX_UPGRADE_DETECTED OR REMOVE="ALL"</Custom>
+      <Custom Action="StopRunning" After="FindPython">WIX_UPGRADE_DETECTED OR REMOVE="ALL"</Custom>
+    </InstallExecuteSequence>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
         <Directory Id="Programs" Name="Programs">

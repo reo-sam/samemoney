@@ -224,10 +224,11 @@ No. **Refresh prices** brings new prices, not new trades. For those, import a ne
 They can be imported, but have no NSE price. Set one by hand under Actions.
 
 **How do I know whether there is a newer version?**
-The app doesn't look by itself, because it goes online only when you ask it to. **Help** shows the version you have, with a link to the [Releases page](https://github.com/reo-sam/samemoney/releases). The highest number there is the newest. On Windows, press **Quit** and install the new `.msi` over the old one. If you started from the source, download it again into a new folder. Your data is kept apart from the program and stays as it is.
+The app doesn't look by itself, because it goes online only when you ask it to. **Help** shows the version you have, with a link to the [Releases page](https://github.com/reo-sam/samemoney/releases). The highest number there is the newest. On Windows, install the new `.msi` over the old one. A SameMoney that is still running is closed for you. If you started from the source, download it again into a new folder. Your data is kept apart from the program and stays as it is.
 
 ## When something looks wrong
 
+- **After an update Help still shows the old version,** or the installer asks Abort, Retry, Ignore: the old one was still running, which happens with 0.7.3 and older. Close its page in the browser, wait five minutes or press **Quit** first, and install again.
 - **A share's value halved or doubled:** a split, bonus or demerger isn't recorded. Look under Actions.
 - **"Priced from the last trade":** NSE has no closing price under that symbol. The company may have a new symbol: ask your AI under Actions. Or set a price there by hand.
 - **"More was sold than bought":** an earlier tradebook, a split or a bonus is missing, or the shares came from another broker.

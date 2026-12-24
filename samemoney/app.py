@@ -2076,13 +2076,28 @@ def tell(text: str):
         ctypes.windll.user32.MessageBoxW(None, text, "SameMoney", 0x10)
 
 
-def already_running(port: int, key: str, data: Path) -> bool:
+def ask_running(port: int, key: str, name: str, body=None) -> dict:
+    """Ask whatever answers on this port; empty if it isn't SameMoney with this key."""
     try:
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/state", headers={"Cookie": f"mfkey={key}; samemoney_{port}={key}"})
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/{name}", data=body,
+                                     headers={"Cookie": f"mfkey={key}; samemoney_{port}={key}", "X-MF": "1"})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=20) as r:
-            return json.load(r).get("data_dir") == str(data)
+            return json.load(r)
     except Exception:
-        return False
+        return {}
+
+
+def take_over(port: int, key: str, state: dict):
+    """Another version is running on the same data, usually the one from before an update. It quits, and this one takes its port."""
+    if not state.get("hidden"):
+        raise SystemExit(f"SameMoney {state.get('version')} is still running in a window of its own. Close that window, then start this one again.")
+    ask_running(port, key, "quit", b"{}")
+    for _ in range(60):
+        try:
+            return Server(("127.0.0.1", port), Handler)
+        except OSError:
+            time.sleep(0.25)
+    raise SystemExit(f"SameMoney {state.get('version')} is still running and did not quit. Close its page in the browser, wait a minute, and start again.")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2264,11 +2279,16 @@ def run(a):
             httpd = Server(("127.0.0.1", port), Handler)
             break
         except OSError:
-            if not a.demo and already_running(port, key, data):
-                print("SameMoney is already running. Opening its page.")
-                if not a.no_open:
-                    webbrowser.open(link(port))
-                return
+            state = {} if a.demo else ask_running(port, key, "state")
+            if state.get("data_dir") != str(data):
+                continue
+            if state.get("version") != __version__:
+                httpd = take_over(port, key, state)
+                break
+            print("SameMoney is already running. Opening its page.")
+            if not a.no_open:
+                webbrowser.open(link(port))
+            return
     else:
         raise SystemExit(f"Ports {a.port} to {a.port + 9} are all in use.")
     book = Book(data)

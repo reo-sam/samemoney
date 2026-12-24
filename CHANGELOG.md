@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.4
+
+- Fixed: installing a new version on Windows while SameMoney was running asked "Abort, Retry, Ignore", or left the old version in place. The installer now closes it first.
+- If an older version is still running, a newly started one takes over from it instead of opening its page.
+
 ## 0.7.3
 
 - Help shows your version at the top, with links to newer versions, the project page and the place to report problems. The app itself still doesn't look for updates.

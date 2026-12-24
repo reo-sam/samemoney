@@ -666,6 +666,47 @@ Trades,Data,Order,Forex,INR,USD.INR,"2024-03-05, 10:00:00",100,83,83,-8300,0,,,0
         self.assertEqual(self.proc.stdout.read(), b"")
         self.assertNotIn(self.key, (self.dir / "app_errors.log").read_text(encoding="utf-8"))
 
+    def test_takes_over_from_an_older_version(self):
+        """After an update the old one may still run without a window: the new one must not just open its page."""
+        self.stop()
+        asked = []
+
+        class Old(http.server.BaseHTTPRequestHandler):
+            hidden = True
+
+            def reply(self, out):
+                body = json.dumps(out).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(h):
+                h.reply({"version": "0.0.1", "data_dir": str(self.dir), "hidden": h.hidden})
+
+            def do_POST(h):
+                asked.append((h.path, h.headers["X-MF"], self.key in h.headers["Cookie"]))
+                h.reply({"closed": True})
+                threading.Thread(target=lambda: (h.server.shutdown(), h.server.server_close())).start()
+
+            def log_message(self, *a):
+                pass
+
+        class Exclusive(http.server.HTTPServer):
+            allow_reuse_address = os.name != "nt"
+
+        old = Exclusive(("127.0.0.1", self.port), Old)
+        threading.Thread(target=old.serve_forever, daemon=True).start()
+        Old.hidden = False  # one in a window is not closed behind its owner's back
+        r = subprocess.run([PYTHON, "-m", "samemoney", "--data-dir", str(self.dir), "--no-open", "--port", str(self.port)], cwd=ROOT, timeout=60,
+                           capture_output=True, text=True)
+        self.assertIn("0.0.1 is still running in a window", r.stderr)
+        self.assertEqual(asked, [])
+        Old.hidden = True
+        self.start()
+        self.assertEqual(asked, [("/api/quit", "1", True)])
+        self.assertNotEqual(self.good("state")["version"], "0.0.1")
+
     def test_hidden_stops_after_its_tab_is_closed(self):
         self.start_hidden(3)
         tab = urllib.request.urlopen(urllib.request.Request(self.url + "/api/open", headers={"Cookie": f"samemoney_{self.port}={self.key}"}), timeout=30)

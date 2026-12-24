@@ -66,8 +66,28 @@ jobs:
             if ($p.ExitCode -ne 0) { throw "$tag did not install" }
           }
           $dir = "$env:LOCALAPPDATA\Programs\SameMoney"
+          $running = { @(Get-CimInstance Win32_Process | Where-Object ExecutablePath -like "$dir\*") }
+          # start it from the Start menu and keep its page open, as people do when they install the next version over it
+          $open = {
+            Start-Process ((Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "SameMoney.lnk").FullName)
+            foreach ($i in 1..60) {
+              Start-Sleep 1
+              try {
+                $key = (Get-Content "$HOME\samemoney-data\app_settings.json" | ConvertFrom-Json).key
+                $tab = [System.Net.HttpWebRequest]::Create('http://127.0.0.1:8770/api/open')
+                $tab.Headers.Add('Cookie', "samemoney_8770=$key; mfkey=$key")
+                return $tab.GetResponse()
+              } catch { }
+            }
+            throw "SameMoney did not start"
+          }
+          $tab = & $open
+          if ((& $running).Count -lt 1) { throw "the old version is not running, so this proves nothing" }
           $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'install.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 80; exit 1 }
+          if (& $running) { throw "the old version is still running after the upgrade" }
+          Select-String install.log -Pattern 'StopRunning', 'in use', 'reboot' | Select-Object -First 12
+          if (Select-String install.log -Pattern 'being held in use') { throw "files were in use during the upgrade" }
           if (-not (Test-Path "$dir\python.exe")) { Select-String install.log -Pattern 'python.exe', 'REINSTALLMODE' | Select-Object -First 20; throw "not installed for the current user" }
           # nothing may be missing or left over after the upgrade: compare with the package unpacked
           $p = Start-Process msiexec -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$env:RUNNER_TEMP\unpacked`"" -Wait -PassThru
@@ -114,6 +134,8 @@ jobs:
           Invoke-RestMethod http://127.0.0.1:8770/api/quit -Method Post -Headers @{ 'X-MF' = '1' } -Body '{}' -WebSession $web | Out-Null
           Wait-Process -Id $run[0].ProcessId -Timeout 20
           Get-Content "$env:MF_DATA_DIR\app_errors.log"
+          Remove-Item Env:MF_DATA_DIR
+          $tab = & $open  # removing it must work while it is running, too
           $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall failed" }
           if (Test-Path "$dir\python.exe") { throw "files left behind" }
